@@ -159,11 +159,6 @@ export type CreateProjectParams = {
     name: string;
 
     /**
-     * Deadline date in YYYY-MM-DD format.
-     */
-    deadline: string;
-
-    /**
      * Project description.
      */
     description?: string;
@@ -195,11 +190,6 @@ export type UpdateProjectParams = {
      * Project description. Pass null to clear it.
      */
     description?: string | null;
-
-    /**
-     * Deadline date in YYYY-MM-DD format.
-     */
-    deadline?: string;
 
     /**
      * Project access policy.
@@ -335,7 +325,37 @@ export type CommentAuthor = {
 };
 
 /**
- * Comment on a file.
+ * Attachment on a comment.
+ */
+export type CommentAttachment = {
+    /**
+     * Comment attachment ID.
+     */
+    id: string;
+
+    /**
+     * Original attachment file name.
+     */
+    name: string;
+
+    /**
+     * Public attachment URL.
+     */
+    url: string;
+
+    /**
+     * MIME type reported for the attachment.
+     */
+    mimeType: string | null;
+
+    /**
+     * Attachment size in bytes.
+     */
+    size: number;
+};
+
+/**
+ * Comment on a file or project.
  */
 export type Comment = {
     /**
@@ -369,9 +389,74 @@ export type Comment = {
     updatedAt: string;
 
     /**
+     * Attachments on the comment.
+     */
+    attachments: CommentAttachment[];
+
+    /**
      * Comment author.
      */
     author: CommentAuthor | null;
+};
+
+/**
+ * Comment attachment reference accepted by comment creation endpoints.
+ */
+export type CommentAttachmentReference = {
+    /**
+     * Uploaded comment attachment ID.
+     */
+    id: string;
+};
+
+/**
+ * Parameters for creating a file comment or reply.
+ */
+export type CreateFileCommentParams = {
+    /**
+     * Comment content. May be omitted when timeline data or attachments are provided.
+     */
+    content?: string;
+
+    /**
+     * Video timestamp in milliseconds, or page number starting from 1 for documents.
+     */
+    anchor?: number;
+
+    /**
+     * Duration in the same unit as anchor.
+     */
+    duration?: number;
+
+    /**
+     * Parent comment for replies.
+     */
+    parent?: { id: string };
+
+    /**
+     * Uploaded attachments to attach to the new comment.
+     */
+    attachments?: CommentAttachmentReference[];
+};
+
+/**
+ * Parameters for creating a project comment or reply.
+ */
+export type CreateProjectCommentParams = {
+    /**
+     * Comment content. May be omitted when attachments are provided.
+     */
+    content?: string;
+
+    /**
+     * Parent comment for replies.
+     */
+    parent?: { id: string };
+
+    /**
+     * Uploaded attachments to attach to the new comment.
+     */
+    attachments?: CommentAttachmentReference[];
 };
 
 /**
@@ -645,6 +730,21 @@ export type UploadFileParams = {
 export type UploadFileResult = {
     /**
      * Created file ID.
+     */
+    id: string;
+};
+
+/**
+ * Parameters for uploading a comment attachment with SDK-managed multipart upload.
+ */
+export type UploadCommentAttachmentParams = UploadFileParams;
+
+/**
+ * Result returned after an SDK-managed comment attachment upload completes.
+ */
+export type UploadCommentAttachmentResult = {
+    /**
+     * Created comment attachment ID.
      */
     id: string;
 };

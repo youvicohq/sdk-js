@@ -3,8 +3,12 @@ export type { ClientOptions } from "./client-options";
 export { YouvicoError } from "./errors";
 export type {
     Comment,
+    CommentAttachment,
+    CommentAttachmentReference,
     CommentAuthor,
     CompleteUploadPart,
+    CreateFileCommentParams,
+    CreateProjectCommentParams,
     CreateProjectParams,
     CreateSkillParams,
     CursorPage,
@@ -34,6 +38,8 @@ export type {
     SkillVersionSummary,
     UpdateProjectParams,
     UpdateSkillParams,
+    UploadCommentAttachmentParams,
+    UploadCommentAttachmentResult,
     UploadData,
     UploadFileParams,
     UploadFileResult

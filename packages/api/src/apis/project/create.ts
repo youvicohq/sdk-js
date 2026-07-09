@@ -6,5 +6,5 @@ export type Response = DataResponse<{ id: string }>;
 export const createProject: EndpointDefinition<Request, Response> = {
     method: "post",
     path: () => "/projects",
-    bodyParams: ["name", "deadline", "description", "members", "accessRange"]
+    bodyParams: ["name", "description", "members", "accessRange"]
 };

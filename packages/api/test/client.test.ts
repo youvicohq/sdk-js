@@ -26,7 +26,6 @@ describe("Client", () => {
         await client.ping();
         await client.projects.create({
             name: "Launch Review",
-            deadline: "2026-12-31",
             description: "Public API project",
             members: [{
                 user: { id: "00000000-0000-0000-0000-000000000001" },
@@ -39,7 +38,6 @@ describe("Client", () => {
         await client.projects.update("p1", {
             name: "Updated Launch Review",
             description: null,
-            deadline: "2026-12-25",
             accessRange: "ONLY_PROJECT_MEMBER"
         });
         await client.projects.scheduleDeletion("p1");
@@ -56,11 +54,19 @@ describe("Client", () => {
         await client.files.update("file1", { description: "Ready", folder: { id: "folder1" } });
         await client.files.updateTag("file1", { tag: "APPROVED" });
         await client.files.delete("file1");
-        await client.comments.list("file1");
-        await client.comments.create("file1", { content: "Nice", anchor: 12, duration: 3 });
+        await client.comments.listForFile("file1", { next: "next-cursor" });
+        await client.comments.listForProject("p1", { prev: "prev-cursor" });
+        await client.comments.createForFile("file1", { content: "Nice", anchor: 12, duration: 3, attachments: [{ id: "CA1234567890ABCD" }] });
+        await client.comments.createForFile("file1", { attachments: [{ id: "CA2234567890ABCD" }] });
+        await client.comments.createForProject("p1", { content: "Project note", parent: { id: "comment1" } });
         await client.comments.update("comment1", { content: "Updated" });
         await client.comments.delete("comment1");
         await client.comments.replies("comment1");
+        await client.commentAttachments.startForProject("p1", { name: "project.txt", size: 10 });
+        await client.commentAttachments.startForFile("file1", { name: "file.txt", size: 20 });
+        await client.commentAttachments.completeUpload("CA1234567890ABCD", { parts: [{ partNumber: 1, eTag: "etag" }] });
+        await client.commentAttachments.cancelUpload("CA1234567890ABCD");
+        await client.commentAttachments.delete("CA1234567890ABCD");
         await client.reactions.list("comment1");
         await client.reactions.create("comment1", { type: "👍" });
         await client.reactions.delete("comment1", { type: "👍" });
@@ -105,8 +111,16 @@ describe("Client", () => {
         expect(calls).toContainEqual({ url: "https://api.example.test/api/projects/p1/files", method: "GET" });
         expect(calls).toContainEqual({ url: "https://api.example.test/api/files/file1/upload.complete", method: "POST" });
         expect(calls).toContainEqual({ url: "https://api.example.test/api/files/file1/tag", method: "PATCH" });
+        expect(calls).toContainEqual({ url: "https://api.example.test/api/files/file1/comments?next=next-cursor", method: "GET" });
+        expect(calls).toContainEqual({ url: "https://api.example.test/api/projects/p1/comments?prev=prev-cursor", method: "GET" });
+        expect(calls).toContainEqual({ url: "https://api.example.test/api/projects/p1/comments", method: "POST" });
         expect(calls).toContainEqual({ url: "https://api.example.test/api/comments/comment1", method: "PATCH" });
         expect(calls).toContainEqual({ url: "https://api.example.test/api/comments/comment1", method: "DELETE" });
+        expect(calls).toContainEqual({ url: "https://api.example.test/api/projects/p1/comment-attachments/upload.multipart", method: "POST" });
+        expect(calls).toContainEqual({ url: "https://api.example.test/api/files/file1/comment-attachments/upload.multipart", method: "POST" });
+        expect(calls).toContainEqual({ url: "https://api.example.test/api/comment-attachments/CA1234567890ABCD/upload.complete", method: "POST" });
+        expect(calls).toContainEqual({ url: "https://api.example.test/api/comment-attachments/CA1234567890ABCD/upload.cancel", method: "POST" });
+        expect(calls).toContainEqual({ url: "https://api.example.test/api/comment-attachments/CA1234567890ABCD", method: "DELETE" });
         expect(calls).toContainEqual({ url: "https://api.example.test/api/comments/comment1/reactions", method: "DELETE" });
         expect(calls).toContainEqual({ url: "https://api.example.test/api/skills", method: "GET" });
         expect(calls).toContainEqual({ url: "https://api.example.test/api/skills", method: "POST" });
@@ -118,7 +132,6 @@ describe("Client", () => {
         expect(calls).toContainEqual({ url: "https://api.example.test/api/skill-versions/SV1234567890ABCD", method: "DELETE" });
         expect(bodies).toContain(JSON.stringify({
             name: "Launch Review",
-            deadline: "2026-12-31",
             description: "Public API project",
             members: [{
                 user: { id: "00000000-0000-0000-0000-000000000001" },
@@ -129,11 +142,15 @@ describe("Client", () => {
         expect(bodies).toContain(JSON.stringify({
             name: "Updated Launch Review",
             description: null,
-            deadline: "2026-12-25",
             accessRange: "ONLY_PROJECT_MEMBER"
         }));
         expect(bodies).toContain(JSON.stringify({ description: "Ready", folder: { id: "folder1" } }));
-        expect(bodies).toContain(JSON.stringify({ content: "Nice", anchor: 12, duration: 3 }));
+        expect(bodies).toContain(JSON.stringify({ content: "Nice", anchor: 12, duration: 3, attachments: [{ id: "CA1234567890ABCD" }] }));
+        expect(bodies).toContain(JSON.stringify({ attachments: [{ id: "CA2234567890ABCD" }] }));
+        expect(bodies).toContain(JSON.stringify({ content: "Project note", parent: { id: "comment1" } }));
+        expect(bodies).toContain(JSON.stringify({ name: "project.txt", size: 10 }));
+        expect(bodies).toContain(JSON.stringify({ name: "file.txt", size: 20 }));
+        expect(bodies).toContain(JSON.stringify({ parts: [{ partNumber: 1, eTag: "etag" }] }));
         expect(bodies).toContain(JSON.stringify({ content: "Updated" }));
         expect(bodies).toContain(JSON.stringify({
             name: "Review Helper",
@@ -161,7 +178,7 @@ describe("Client", () => {
     it("sends comment replies with parent object", async () => {
         const { client, fetchMock } = createClient();
 
-        await client.comments.create("file1", { content: "Reply", parent: { id: "comment1" } });
+        await client.comments.createForFile("file1", { content: "Reply", parent: { id: "comment1" } });
 
         const body = (fetchMock.mock.calls as unknown as Array<[string, RequestInit]>)[0]?.[1].body;
 
@@ -173,7 +190,6 @@ describe("Client", () => {
 
         await client.projects.create({
             name: "No Member Project",
-            deadline: "2026-12-31",
             accessRange: "ONLY_PROJECT_MEMBER"
         });
 
@@ -181,7 +197,6 @@ describe("Client", () => {
 
         expect(body).toBe(JSON.stringify({
             name: "No Member Project",
-            deadline: "2026-12-31",
             accessRange: "ONLY_PROJECT_MEMBER"
         }));
     });

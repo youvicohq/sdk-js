@@ -6,5 +6,5 @@ export type Response = EmptyResponse;
 export const updateProject: EndpointDefinition<Request, Response> = {
     method: "patch",
     path: request => `/projects/${request.id}`,
-    bodyParams: ["name", "description", "deadline", "accessRange"]
+    bodyParams: ["name", "description", "accessRange"]
 };

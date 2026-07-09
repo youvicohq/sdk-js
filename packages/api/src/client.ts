@@ -1,12 +1,17 @@
 import { assertReactionEmoji } from "./apis/emoji";
 import { createComment, deleteComment, listComments, listReplies, updateComment } from "./apis/comment";
+import { cancelCommentAttachmentUpload, completeCommentAttachmentUpload, deleteCommentAttachment } from "./apis/comment-attachment";
 import type {
+    CreateFileCommentParams,
+    CreateProjectCommentParams,
     CreateProjectParams,
     CreateSkillParams,
     FileTag,
     PublishSkillVersionParams,
     UpdateProjectParams,
     UpdateSkillParams,
+    UploadCommentAttachmentParams,
+    UploadCommentAttachmentResult,
     UploadFileParams,
     UploadFileResult
 } from "./apis/common";
@@ -15,6 +20,7 @@ import {
     deleteFile,
     getFile,
     listFiles,
+    startFileCommentAttachmentUpload,
     startMultipartUpload,
     updateFile,
     updateFileTag,
@@ -24,10 +30,13 @@ import { createFolder, deleteFolder, listFolders, updateFolder } from "./apis/fo
 import { pingApi } from "./apis/ping";
 import {
     cancelProjectDeletion,
+    createProjectComment,
     createProject,
     getProject,
+    listProjectComments,
     scheduleProjectDeletion,
     searchProject,
+    startProjectCommentAttachmentUpload,
     type SearchProjectsRequest,
     updateProject
 } from "./apis/project";
@@ -228,27 +237,29 @@ export class Client {
         /**
          * List comments for a file.
          */
-        list: (fileId: string, params: { next?: string; prev?: string } = {}) => {
+        listForFile: (fileId: string, params: { next?: string; prev?: string } = {}) => {
             return executeEndpoint(this.transport, listComments, { fileId, ...params });
         },
 
         /**
-         * Create a comment or reply.
+         * List comments for a project.
          */
-        create: (
-            fileId: string,
-            params: {
-                content: string;
-                anchor?: number;
-                duration?: number;
-                parent?: { id: string };
-                /**
-                 * @deprecated Use parent.id.
-                 */
-                parentId?: string;
-            }
-        ) => {
+        listForProject: (projectId: string, params: { next?: string; prev?: string } = {}) => {
+            return executeEndpoint(this.transport, listProjectComments, { projectId, ...params });
+        },
+
+        /**
+         * Create a file comment or reply.
+         */
+        createForFile: (fileId: string, params: CreateFileCommentParams) => {
             return executeEndpoint(this.transport, createComment, { fileId, ...params });
+        },
+
+        /**
+         * Create a project comment or reply.
+         */
+        createForProject: (projectId: string, params: CreateProjectCommentParams) => {
+            return executeEndpoint(this.transport, createProjectComment, { projectId, ...params });
         },
 
         /**
@@ -270,6 +281,90 @@ export class Client {
          */
         replies: (commentId: string, params: { next?: string; prev?: string } = {}) => {
             return executeEndpoint(this.transport, listReplies, { commentId, ...params });
+        }
+    };
+
+    /**
+     * Comment attachment endpoints.
+     */
+    public readonly commentAttachments = {
+        /**
+         * Start a multipart upload for a project comment attachment.
+         */
+        startForProject: (projectId: string, params: { name: string; size: number }) => {
+            return executeEndpoint(this.transport, startProjectCommentAttachmentUpload, { projectId, ...params });
+        },
+
+        /**
+         * Start a multipart upload for a file comment attachment.
+         */
+        startForFile: (fileId: string, params: { name: string; size: number }) => {
+            return executeEndpoint(this.transport, startFileCommentAttachmentUpload, { fileId, ...params });
+        },
+
+        /**
+         * Complete a multipart comment attachment upload.
+         */
+        completeUpload: (id: string, params: { parts: Array<{ partNumber: number; eTag: string }> }) => {
+            return executeEndpoint(this.transport, completeCommentAttachmentUpload, { id, ...params });
+        },
+
+        /**
+         * Cancel an in-progress multipart comment attachment upload.
+         */
+        cancelUpload: (id: string) => {
+            return executeEndpoint(this.transport, cancelCommentAttachmentUpload, { id });
+        },
+
+        /**
+         * Delete an uploaded comment attachment.
+         */
+        delete: (id: string) => {
+            return executeEndpoint(this.transport, deleteCommentAttachment, { id });
+        },
+
+        /**
+         * Upload a project comment attachment from a path, Blob, Buffer, ArrayBuffer, or string.
+         */
+        uploadForProject: async (projectId: string, params: UploadCommentAttachmentParams): Promise<UploadCommentAttachmentResult> => {
+            const source = await normalizeUploadSource(params);
+            const upload = await this.commentAttachments.startForProject(projectId, {
+                name: params.name,
+                size: source.size
+            });
+            const uploaded = await uploadMultipartParts({
+                fetch: this.options.fetch,
+                source,
+                upload: upload.data
+            });
+
+            await this.commentAttachments.completeUpload(uploaded.id, {
+                parts: uploaded.parts
+            });
+
+            return { id: uploaded.id };
+        },
+
+        /**
+         * Upload a file comment attachment from a path, Blob, Buffer, ArrayBuffer, or string.
+         */
+        uploadForFile: async (fileId: string, params: UploadCommentAttachmentParams): Promise<UploadCommentAttachmentResult> => {
+            const source = await normalizeUploadSource(params);
+            const upload = await this.commentAttachments.startForFile(fileId, {
+                name: params.name,
+                size: source.size
+            });
+            const uploaded = await uploadMultipartParts({
+                fetch: this.options.fetch,
+                source,
+                upload: upload.data
+            });
+
+            await this.commentAttachments.completeUpload(uploaded.id, {
+                parts: uploaded.parts
+            });
+
+            return { id: uploaded.id };
         }
     };
 
