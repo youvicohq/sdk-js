@@ -17,15 +17,23 @@ export type Transport = {
 };
 
 export function createTransport(options: ResolvedClientOptions): Transport {
+    const { credentials } = options;
+    const credentialsContext = {
+        baseUrl: options.baseUrl,
+        fetch: options.fetch,
+        ...(options.timeoutMs !== undefined ? { timeoutMs: options.timeoutMs } : {})
+    };
+
     return {
         async request<T = unknown>(requestOptions: RequestOptions) {
+            const token = await credentials.getToken(credentialsContext);
             const controller = options.timeoutMs ? new AbortController() : undefined;
             const timeout = controller ? setTimeout(() => controller.abort(), options.timeoutMs) : undefined;
 
             try {
                 const init: RequestInit = {
                     method: requestOptions.method,
-                    headers: buildHeaders(options, requestOptions)
+                    headers: buildHeaders(options, requestOptions, token)
                 };
 
                 if (requestOptions.body !== undefined) {
@@ -36,7 +44,18 @@ export function createTransport(options: ResolvedClientOptions): Transport {
                     init.signal = controller.signal;
                 }
 
-                const response = await options.fetch(buildUrl(options.baseUrl, requestOptions.path, requestOptions.query), init);
+                const url = buildUrl(options.baseUrl, requestOptions.path, requestOptions.query);
+                let response = await options.fetch(url, init);
+
+                // A cached token can be revoked or expire early: drop it, get a new one, retry once.
+                if (response.status === 401 && credentials.invalidate) {
+                    credentials.invalidate(token);
+                    await response.body?.cancel();
+
+                    const retryToken = await credentials.getToken(credentialsContext);
+
+                    response = await options.fetch(url, { ...init, headers: buildHeaders(options, requestOptions, retryToken) });
+                }
 
                 if (!response.ok) {
                     throw await buildError(response);
@@ -64,11 +83,11 @@ function buildUrl(baseUrl: string, path: string, query?: QueryObject) {
     return `${normalizedBase}${normalizedPath}${serializeQuery(query)}`;
 }
 
-function buildHeaders(options: ResolvedClientOptions, requestOptions: RequestOptions) {
+function buildHeaders(options: ResolvedClientOptions, requestOptions: RequestOptions, token: string) {
     const headers: Record<string, string> = {
         ...lowercaseHeaders(options.headers),
         ...lowercaseHeaders(requestOptions.headers ?? {}),
-        authorization: `Bearer ${options.apiKey}`
+        authorization: `Bearer ${token}`
     };
 
     if (requestOptions.body !== undefined && !headers["content-type"]) {

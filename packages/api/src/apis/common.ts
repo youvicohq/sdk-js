@@ -85,14 +85,19 @@ export type PingWorkspace = {
  */
 export type PingResult = {
     /**
-     * Whether the API key is valid and reachable.
+     * Whether the credential is valid and reachable.
      */
-    PONG: true;
+    pong: true;
 
     /**
-     * Workspace associated with the API key.
+     * Workspace associated with the credential.
      */
     workspace: PingWorkspace;
+
+    /**
+     * Scopes granted to the credential.
+     */
+    scopes: string[];
 };
 
 /**

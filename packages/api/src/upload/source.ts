@@ -1,4 +1,3 @@
-import { open, stat } from "node:fs/promises";
 import type { UploadFileParams } from "../apis/common";
 
 export type NormalizedUploadSource = {
@@ -12,6 +11,8 @@ export async function normalizeUploadSource(params: UploadFileParams): Promise<N
     }
 
     if (params.path) {
+        // Imported lazily so browser bundles do not pull in node:fs.
+        const { open, stat } = await import("node:fs/promises");
         const fileStat = await stat(params.path);
 
         return {

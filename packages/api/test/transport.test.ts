@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { YouvicoError } from "../src/errors";
 import { executeEndpoint } from "../src/execute-endpoint";
+import { resolveClientOptions } from "../src/client-options";
 import { createTransport } from "../src/transport";
 import { searchProject } from "../src/apis/project/search";
 
@@ -12,12 +13,11 @@ describe("transport", () => {
                 headers: { "content-type": "application/json" }
             })
         );
-        const transport = createTransport({
+        const transport = createTransport(resolveClientOptions({
             apiKey: "secret",
             baseUrl: "https://api.example.test/api",
-            fetch: fetchMock as typeof fetch,
-            headers: {}
-        });
+            fetch: fetchMock as typeof fetch
+        }));
 
         await executeEndpoint(transport, searchProject, {
             query: "launch",
@@ -37,12 +37,11 @@ describe("transport", () => {
 
     it("returns undefined for 204", async () => {
         const fetchMock = vi.fn(async () => new Response(null, { status: 204 }));
-        const transport = createTransport({
+        const transport = createTransport(resolveClientOptions({
             apiKey: "secret",
             baseUrl: "https://api.example.test/api",
-            fetch: fetchMock as typeof fetch,
-            headers: {}
-        });
+            fetch: fetchMock as typeof fetch
+        }));
 
         await expect(transport.request({ method: "DELETE", path: "/files/f1" })).resolves.toBeUndefined();
     });
@@ -57,12 +56,11 @@ describe("transport", () => {
                 }
             })
         );
-        const transport = createTransport({
+        const transport = createTransport(resolveClientOptions({
             apiKey: "bad",
             baseUrl: "https://api.example.test/api",
-            fetch: fetchMock as typeof fetch,
-            headers: {}
-        });
+            fetch: fetchMock as typeof fetch
+        }));
 
         try {
             await transport.request({ method: "GET", path: "/projects/search" });
