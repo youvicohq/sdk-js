@@ -27,11 +27,17 @@ API keys are secret. Do not expose them in public client-side applications.
 ### Initialize
 
 ```ts
-import { Client } from "@youvico/api";
+import { Client, credentials } from "@youvico/api";
 
 const youvico = new Client({
-    apiKey: process.env.YOUVICO_API_KEY!
+    credentials: credentials.apiKey()
 });
+```
+
+`credentials.apiKey()` reads `YOUVICO_API_KEY`. To pass the key explicitly, use `credentials.apiKey({ key: "..." })`. The `apiKey` option is a shorthand for the same thing:
+
+```ts
+const youvico = new Client({ apiKey: process.env.YOUVICO_API_KEY! });
 ```
 
 ### Basic Usage
@@ -46,6 +52,176 @@ const project = projects.data[0];
 if (project) {
     const files = await youvico.files.list(project.id);
 }
+```
+
+## Workload Identity Federation
+
+Workloads running on GitHub Actions, GCP, Kubernetes, AWS and other platforms can authenticate without a stored API key. The SDK exchanges the OIDC JWT the platform issues for a short-lived YouViCo access token.
+
+A workspace admin first registers the platform's issuer and a trust rule that maps matching JWTs to a service account. The SDK needs the trust rule ID and a way to get the platform's JWT.
+
+```ts
+import { Client, credentials } from "@youvico/api";
+
+const youvico = new Client({
+    credentials: credentials.workloadIdentity({ ruleId: "<rule UUID>" })
+});
+```
+
+`credentials.workloadIdentity()` reads its defaults from environment variables:
+
+| Variable | Used for |
+| --- | --- |
+| `YOUVICO_WIF_RULE_ID` | `ruleId` when not passed |
+| `YOUVICO_IDENTITY_TOKEN_FILE` | Path to the platform JWT. The file is read on every exchange. |
+| `YOUVICO_IDENTITY_TOKEN` | The platform JWT itself, used when no token file is set |
+
+An `identityTokenProvider` option takes precedence over both token variables.
+
+The JWT `aud` must match the trust rule's `audience`. A rule without one expects `https://api.youvico.com`.
+
+The access token lasts 1 hour, but never past the JWT `exp`, so a short-lived JWT gives a short-lived token. The access token is cached. When less than 120 seconds remain, the next request starts a background refresh. When less than 30 seconds remain, the request waits for a new token. Concurrent requests share one exchange. If the API returns `401` for a cached token, the SDK drops it, exchanges once more and retries the request once.
+
+With `jti` replay checks on (the default), each JWT can be exchanged only once, so `identityTokenProvider` must return a fresh JWT on every call. A static `YOUVICO_IDENTITY_TOKEN` therefore works for a single exchange only.
+
+A failed exchange throws `YouvicoError` with the OAuth error in `code`:
+
+- `invalid_grant` (`400`): the JWT was rejected. The reason is visible only to workspace admins. Do not retry with the same JWT.
+- `invalid_request` (`400`): a parameter is invalid.
+- `invalid_request` (`429`): an exchange quota was hit. The response has no `Retry-After`; back off before retrying.
+
+### GitHub Actions
+
+The job needs `permissions: id-token: write`.
+
+```ts
+const youvico = new Client({
+    credentials: credentials.workloadIdentity({
+        identityTokenProvider: async () => {
+            const url = new URL(process.env.ACTIONS_ID_TOKEN_REQUEST_URL!);
+            url.searchParams.set("audience", "<audience in your trust rule>");
+
+            const response = await fetch(url, {
+                headers: { authorization: `Bearer ${process.env.ACTIONS_ID_TOKEN_REQUEST_TOKEN}` }
+            });
+
+            if (!response.ok) {
+                throw new Error(`GitHub OIDC token request failed: ${response.status}`);
+            }
+
+            return ((await response.json()) as { value: string }).value;
+        }
+    })
+});
+```
+
+### GCP metadata server
+
+```ts
+const youvico = new Client({
+    credentials: credentials.workloadIdentity({
+        identityTokenProvider: async () => {
+            const url = new URL("http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/identity");
+            url.searchParams.set("audience", "<audience in your trust rule>");
+            url.searchParams.set("format", "full");
+
+            const response = await fetch(url, { headers: { "Metadata-Flavor": "Google" } });
+
+            if (!response.ok) {
+                throw new Error(`GCP identity token request failed: ${response.status}`);
+            }
+
+            return await response.text();
+        }
+    })
+});
+```
+
+### Kubernetes projected token
+
+Mount a projected service account token with the audience from your trust rule:
+
+```yaml
+spec:
+  containers:
+    - name: app
+      env:
+        - name: YOUVICO_WIF_RULE_ID
+          value: "<rule UUID>"
+        - name: YOUVICO_IDENTITY_TOKEN_FILE
+          value: /var/run/secrets/youvico/token
+      volumeMounts:
+        - name: youvico-token
+          mountPath: /var/run/secrets/youvico
+          readOnly: true
+  volumes:
+    - name: youvico-token
+      projected:
+        sources:
+          - serviceAccountToken:
+              path: token
+              audience: "<audience in your trust rule>"
+              expirationSeconds: 3600
+```
+
+```ts
+const youvico = new Client({ credentials: credentials.workloadIdentity() });
+```
+
+The kubelet rotates the file, and the SDK reads it on every exchange. To pass the path explicitly, use `credentials.identityTokenFromFile`:
+
+```ts
+import { Client, credentials } from "@youvico/api";
+
+const youvico = new Client({
+    credentials: credentials.workloadIdentity({
+        ruleId: "<rule UUID>",
+        identityTokenProvider: credentials.identityTokenFromFile("/var/run/secrets/youvico/token")
+    })
+});
+```
+
+### AWS
+
+AWS does not write a JWT to a file or an environment variable, so supply your own callback. STS `GetWebIdentityToken` returns an AWS-signed JWT for the workload's IAM role on Lambda, EC2, ECS and EKS. It needs:
+
+- **Outbound web identity federation** enabled for the AWS account (IAM > Account settings). Register the **Get Token Issuer URL** shown there (`https://<uuid>.tokens.sts.global.api.aws`) as the issuer in YouViCo.
+- The `sts:GetWebIdentityToken` permission on the workload's IAM role.
+- A regional STS endpoint. The operation is not available on the global endpoint, so set `region`.
+
+The JWT's `sub` claim is the role ARN (`arn:aws:iam::<account>:role/<role-name>`), which the trust rule can match on.
+
+```ts
+import { GetWebIdentityTokenCommand, STSClient } from "@aws-sdk/client-sts";
+
+const sts = new STSClient({ region: "us-east-1" });
+
+const youvico = new Client({
+    credentials: credentials.workloadIdentity({
+        ruleId: "<rule UUID>",
+        identityTokenProvider: async () => {
+            const { WebIdentityToken } = await sts.send(new GetWebIdentityTokenCommand({
+                Audience: ["<audience in your trust rule>"],
+                SigningAlgorithm: "RS256",
+                DurationSeconds: 900
+            }));
+
+            return WebIdentityToken!;
+        }
+    })
+});
+```
+
+On EKS you can instead mount a projected service account token and follow the Kubernetes recipe.
+
+### Custom credentials
+
+`credentials` also accepts any async function, or an object with `getToken()`, that returns a bearer token for each request:
+
+```ts
+const youvico = new Client({
+    credentials: async () => await getTokenFromMyVault()
+});
 ```
 
 ## Error Handling

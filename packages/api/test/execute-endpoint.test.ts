@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { EndpointDefinition } from "../src/apis/common";
 import { executeEndpoint } from "../src/execute-endpoint";
+import { resolveClientOptions } from "../src/client-options";
 import { createTransport } from "../src/transport";
 
 describe("executeEndpoint", () => {
@@ -18,12 +19,11 @@ describe("executeEndpoint", () => {
                 headers: { "content-type": "application/json" }
             })
         );
-        const transport = createTransport({
+        const transport = createTransport(resolveClientOptions({
             apiKey: "secret",
             baseUrl: "https://api.example.test/api",
-            fetch: fetchMock as typeof fetch,
-            headers: {}
-        });
+            fetch: fetchMock as typeof fetch
+        }));
 
         const result = await executeEndpoint(transport, endpoint, { id: "item1" });
 
