@@ -2,47 +2,5 @@ export { Client } from "./client";
 export type { ClientOptions } from "./client-options";
 export * as credentials from "./credentials-namespace";
 export type { ApiKeyOptions, Credentials, CredentialsContext, CredentialsProvider, TokenProvider, WorkloadIdentityOptions } from "./credentials";
-export { YouvicoError } from "./errors";
-export type {
-    Comment,
-    CommentAttachment,
-    CommentAttachmentReference,
-    CommentAuthor,
-    CompleteUploadPart,
-    CreateFileCommentParams,
-    CreateProjectCommentParams,
-    CreateProjectParams,
-    CreateSkillParams,
-    CursorPage,
-    CursorPaginatedResponse,
-    DataResponse,
-    File,
-    FileDetails,
-    FileMode,
-    FileStatus,
-    FileTag,
-    Folder,
-    ListResponse,
-    MultipartUpload,
-    OffsetPage,
-    OffsetPaginatedResponse,
-    PingResult,
-    PingWorkspace,
-    Project,
-    ProjectAccessRange,
-    ProjectRole,
-    PublishSkillVersionParams,
-    Reaction,
-    SkillDetail,
-    SkillSource,
-    SkillSummary,
-    SkillVersionMarkdown,
-    SkillVersionSummary,
-    UpdateProjectParams,
-    UpdateSkillParams,
-    UploadCommentAttachmentParams,
-    UploadCommentAttachmentResult,
-    UploadData,
-    UploadFileParams,
-    UploadFileResult
-} from "./apis/common";
+export { YouvicoError, type YouvicoErrorBody } from "./errors";
+export type * from "./types";

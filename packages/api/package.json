@@ -48,12 +48,9 @@
   "bugs": {
     "url": "https://github.com/youvicohq/sdk-js/issues"
   },
-  "homepage": "https://developers.youvico.com/guides/sdk",
+  "homepage": "https://platform.youvico.com/docs/guides/sdk",
   "publishConfig": {
     "access": "public"
-  },
-  "dependencies": {
-    "unicode-emoji-json": "0.9.0"
   },
   "devDependencies": {
     "@stylistic/eslint-plugin": "^5.10.0",

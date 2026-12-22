@@ -1,210 +1,135 @@
 import { describe, expect, it, vi } from "vitest";
 import { Client } from "../src";
 
-function createClient(responseBody: unknown = { data: [] }) {
-    const fetchMock = vi.fn(async () =>
-        new Response(JSON.stringify(responseBody), {
-            status: 200,
-            headers: { "content-type": "application/json" }
-        })
-    );
+function createClient() {
+    const calls: { request: string; body: unknown }[] = [];
+    const fetchMock = vi.fn(async (url: string, init: RequestInit) => {
+        const body = typeof init.body === "string" ? JSON.parse(init.body) as unknown : init.body;
+
+        calls.push({ request: `${init.method} ${url.replace("https://api.example.test/api", "")}`, body });
+
+        return Response.json({ data: [] });
+    });
 
     return {
-        client: new Client({
-            apiKey: "secret",
-            baseUrl: "https://api.example.test/api",
-            fetch: fetchMock as typeof fetch
-        }),
-        fetchMock
+        client: new Client({ apiKey: "secret", baseUrl: "https://api.example.test/api", fetch: fetchMock as unknown as typeof fetch }),
+        calls
     };
 }
 
+const sort = { type: "createdAt", direction: "desc" } as const;
+const upload = { name: "a.mp4", size: 10 };
+const parts = { parts: [{ partNumber: 1, eTag: "etag" }] };
+const schedule = { name: "Shoot", startDate: "2026-12-24", startTime: null, endDate: null, endTime: null, color: "BLUE" } as const;
+const generation = { output: { type: "IMAGE", model: "seedream-5.5" }, prompt: "A sneaker", attachments: [] } as const;
+
+type Case = [request: string, call: (client: Client) => Promise<unknown>, body?: unknown];
+
+const cases: Case[] = [
+    ["GET /ping", c => c.ping()],
+
+    ["QUERY /projects", c => c.projects.search({ keyword: "launch" }), { keyword: "launch" }],
+    ["GET /projects/p1", c => c.projects.get("p1")],
+    ["POST /projects", c => c.projects.create({ name: "Launch", accessRange: "ONLY_PROJECT_MEMBER", members: [] }), { name: "Launch", accessRange: "ONLY_PROJECT_MEMBER", members: [] }],
+    ["PATCH /projects/p1", c => c.projects.update("p1", { description: null }), { description: null }],
+    ["POST /projects/p1/archive", c => c.projects.archive("p1")],
+    ["POST /projects/p1/unarchive", c => c.projects.unarchive("p1")],
+    ["QUERY /workspace/projects.archived", c => c.projects.listArchived(), {}],
+    ["POST /projects/p1/delete", c => c.projects.scheduleDeletion("p1")],
+    ["POST /projects/p1/delete.cancel", c => c.projects.cancelDeletion("p1")],
+    ["GET /workspace/projects.deleted", c => c.projects.listDeleted()],
+
+    ["GET /projects/p1/members", c => c.projectMembers.list("p1")],
+    ["GET /projects/p1/guests", c => c.projectMembers.listGuests("p1")],
+    ["POST /projects/p1/members", c => c.projectMembers.add("p1", { members: [{ user: { id: "u1" }, role: "PROJECT_MEMBER" }] }), { members: [{ user: { id: "u1" }, role: "PROJECT_MEMBER" }] }],
+    ["PATCH /project-members/m1", c => c.projectMembers.update("m1", { role: "PROJECT_REVIEWER" }), { role: "PROJECT_REVIEWER" }],
+    ["DELETE /project-members/m1", c => c.projectMembers.remove("m1")],
+
+    ["GET /projects/p1/access-links", c => c.accessLinks.list("p1")],
+    ["GET /project-access-links/l1", c => c.accessLinks.get("l1")],
+    ["POST /projects/p1/access-links", c => c.accessLinks.create("p1", { role: "PROJECT_REVIEWER" }), { role: "PROJECT_REVIEWER" }],
+    ["PATCH /project-access-links/l1", c => c.accessLinks.update("l1", { description: null }), { description: null }],
+    ["DELETE /project-access-links/l1", c => c.accessLinks.delete("l1")],
+
+    ["GET /projects/p1/schedules", c => c.schedules.list("p1")],
+    ["GET /project-schedules/s1", c => c.schedules.get("s1")],
+    ["POST /projects/p1/schedules", c => c.schedules.create("p1", schedule), schedule],
+    ["PATCH /project-schedules/s1", c => c.schedules.update("s1", { color: "RED" }), { color: "RED" }],
+    ["DELETE /project-schedules/s1", c => c.schedules.delete("s1")],
+
+    ["GET /projects/p1/folders", c => c.folders.list("p1")],
+    ["GET /folders/d1", c => c.folders.get("d1")],
+    ["POST /projects/p1/folders", c => c.folders.create("p1", { name: "Renders", allowRestricted: true }), { name: "Renders", allowRestricted: true }],
+    ["PATCH /folders/d1", c => c.folders.update("d1", { name: "Finals" }), { name: "Finals" }],
+    ["DELETE /folders/d1", c => c.folders.delete("d1")],
+
+    ["GET /projects/p1/files", c => c.files.list("p1")],
+    ["GET /files/f1", c => c.files.get("f1")],
+    ["POST /projects/p1/files/upload.multipart", c => c.files.startMultipartUpload("p1", { ...upload, allowRestricted: false }), { ...upload, allowRestricted: false }],
+    ["POST /files/f1/upload.complete", c => c.files.completeUpload("f1", parts), parts],
+    ["POST /projects/p1/files/upload.youtube", c => c.files.uploadYoutube("p1", { url: "https://youtu.be/dQw4w9WgXcQ", allowRestricted: true }), { url: "https://youtu.be/dQw4w9WgXcQ", allowRestricted: true }],
+    ["PATCH /files/f1", c => c.files.update("f1", { name: "b.mp4" }), { name: "b.mp4" }],
+    ["PATCH /files/f1/tag", c => c.files.updateTag("f1", { tag: "APPROVED" }), { tag: "APPROVED" }],
+    ["POST /files/f1/download.url", c => c.files.getDownloadUrl("f1")],
+    ["DELETE /files/f1", c => c.files.delete("f1")],
+    ["POST /projects/p1/files/upload.generate", c => c.files.generate("p1", { ...generation, attachments: [], folder: null, allowRestricted: true }), { ...generation, folder: null, allowRestricted: true }],
+    ["POST /projects/p1/files/upload.generate/estimate", c => c.files.estimateGeneration("p1", { ...generation, attachments: [] }), generation],
+    ["GET /files/f1/ai-job", c => c.files.getAiJob("f1")],
+
+    ["GET /ai/models", c => c.aiModels.list()],
+    ["POST /projects/p1/generation-attachments/upload.multipart", c => c.generationAttachments.startUpload("p1", upload), upload],
+    ["POST /generation-attachments/g1/upload.complete", c => c.generationAttachments.completeUpload("g1", parts), parts],
+
+    ["QUERY /files/f1/comments", c => c.comments.listForFile("f1", { sort, next: "cursor" }), { sort, next: "cursor" }],
+    ["QUERY /projects/p1/comments", c => c.comments.listForProject("p1", { sort }), { sort }],
+    ["QUERY /comments/c1/replies", c => c.comments.replies("c1"), {}],
+    ["GET /comments/c1", c => c.comments.get("c1")],
+    ["POST /files/f1/comments", c => c.comments.createForFile("f1", { content: "Nice", anchor: 12000 }), { content: "Nice", anchor: 12000 }],
+    ["POST /projects/p1/comments", c => c.comments.createForProject("p1", { content: "Reply", parent: { id: "c1" } }), { content: "Reply", parent: { id: "c1" } }],
+    ["PATCH /comments/c1", c => c.comments.update("c1", { content: "Updated" }), { content: "Updated" }],
+    ["DELETE /comments/c1", c => c.comments.delete("c1")],
+
+    ["POST /files/f1/comment-attachments/upload.multipart", c => c.commentAttachments.startForFile("f1", upload), upload],
+    ["POST /projects/p1/comment-attachments/upload.multipart", c => c.commentAttachments.startForProject("p1", upload), upload],
+    ["POST /comment-attachments/a1/upload.complete", c => c.commentAttachments.completeUpload("a1", parts), parts],
+    ["POST /comment-attachments/a1/upload.cancel", c => c.commentAttachments.cancelUpload("a1")],
+    ["POST /comment-attachments/a1/download.url", c => c.commentAttachments.getDownloadUrl("a1")],
+    ["DELETE /comment-attachments/a1", c => c.commentAttachments.delete("a1")],
+
+    ["GET /comments/c1/reactions", c => c.reactions.list("c1")],
+    ["POST /comments/c1/reactions", c => c.reactions.create("c1", { emoji: { slug: "thumbs_up" } }), { emoji: { slug: "thumbs_up" } }],
+    ["DELETE /comments/c1/reactions/thumbs_up", c => c.reactions.delete("c1", "thumbs_up")],
+
+    ["GET /skills", c => c.skills.list()],
+    ["GET /skills/k1", c => c.skills.get("k1")],
+    ["POST /skills", c => c.skills.create({ data: "zip" }), expect.any(FormData)],
+    ["POST /skills/k1/versions", c => c.skills.publishVersion("k1", { data: "zip" }), expect.any(FormData)],
+    ["PATCH /skills/k1", c => c.skills.update("k1", { default: { id: "v1" } }), { default: { id: "v1" } }],
+    ["DELETE /skills/k1", c => c.skills.delete("k1")],
+    ["POST /skill-versions/v1/download.url", c => c.skillVersions.getDownloadUrl("v1")],
+    ["DELETE /skill-versions/v1", c => c.skillVersions.delete("v1")],
+
+    ["GET /workspace/members", c => c.workspace.listMembers()],
+    ["GET /workspace/members/credits", c => c.workspace.listMemberCredits()],
+    ["QUERY /workspace/plan-credits", c => c.workspace.listPlanCredits(), {}],
+    ["QUERY /workspace/purchased-credits", c => c.workspace.listPurchasedCredits({ prev: "cursor" }), { prev: "cursor" }],
+    ["GET /workspace/usage", c => c.workspace.getUsage()]
+];
+
 describe("Client", () => {
-    it("maps resource methods to documented paths", async () => {
-        const { client, fetchMock } = createClient();
+    it.each(cases)("%s", async (request, call, body) => {
+        const { client, calls } = createClient();
 
-        await client.ping();
-        await client.projects.create({
-            name: "Launch Review",
-            description: "Public API project",
-            members: [{
-                user: { id: "00000000-0000-0000-0000-000000000001" },
-                role: "PROJECT_REVIEWER"
-            }],
-            accessRange: "ALLOW_WORKSPACE_MEMBER"
-        });
-        await client.projects.search({ query: "launch", sort: { type: "createdAt", direction: "desc" } });
-        await client.projects.get("p1");
-        await client.projects.update("p1", {
-            name: "Updated Launch Review",
-            description: null,
-            accessRange: "ONLY_PROJECT_MEMBER"
-        });
-        await client.projects.scheduleDeletion("p1");
-        await client.projects.cancelDeletion("p1");
-        await client.folders.list("p1");
-        await client.folders.create("p1", { name: "Renders" });
-        await client.folders.update("f1", { name: "Finals" });
-        await client.folders.delete("f1");
-        await client.files.list("p1");
-        await client.files.get("file1");
-        await client.files.startMultipartUpload("p1", { name: "a.mp4", size: 10 });
-        await client.files.completeUpload("file1", { parts: [{ partNumber: 1, eTag: "etag" }] });
-        await client.files.uploadYoutube("p1", { url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ" });
-        await client.files.update("file1", { description: "Ready", folder: { id: "folder1" } });
-        await client.files.updateTag("file1", { tag: "APPROVED" });
-        await client.files.delete("file1");
-        await client.comments.listForFile("file1", { next: "next-cursor" });
-        await client.comments.listForProject("p1", { prev: "prev-cursor" });
-        await client.comments.createForFile("file1", { content: "Nice", anchor: 12, duration: 3, attachments: [{ id: "CA1234567890ABCD" }] });
-        await client.comments.createForFile("file1", { attachments: [{ id: "CA2234567890ABCD" }] });
-        await client.comments.createForProject("p1", { content: "Project note", parent: { id: "comment1" } });
-        await client.comments.update("comment1", { content: "Updated" });
-        await client.comments.delete("comment1");
-        await client.comments.replies("comment1");
-        await client.commentAttachments.startForProject("p1", { name: "project.txt", size: 10 });
-        await client.commentAttachments.startForFile("file1", { name: "file.txt", size: 20 });
-        await client.commentAttachments.completeUpload("CA1234567890ABCD", { parts: [{ partNumber: 1, eTag: "etag" }] });
-        await client.commentAttachments.cancelUpload("CA1234567890ABCD");
-        await client.commentAttachments.delete("CA1234567890ABCD");
-        await client.reactions.list("comment1");
-        await client.reactions.create("comment1", { type: "👍" });
-        await client.reactions.delete("comment1", { type: "👍" });
-        await client.skills.list();
-        await client.skills.create({
-            name: "Review Helper",
-            description: "Summarizes review context.",
-            metadata: { category: "review" },
-            allowedTools: ["browser"],
-            license: "MIT"
-        });
-        await client.skills.get("SK1234567890ABCD");
-        await client.skills.update("SK1234567890ABCD", {
-            name: "Updated Helper",
-            default: { id: "SV1234567890ABCD" }
-        });
-        await client.skills.update("SK1234567890ABCD", {
-            metadata: null,
-            allowedTools: null,
-            license: null
-        });
-        await client.skills.delete("SK1234567890ABCD");
-        await client.skills.publishVersion("SK1234567890ABCD", {
-            content: "Review body.",
-            note: "Initial release.",
-            isDefault: true
-        });
-        await client.skillVersions.get("SV1234567890ABCD");
-        await client.skillVersions.delete("SV1234567890ABCD");
+        await call(client);
 
-        const calls = (fetchMock.mock.calls as unknown as Array<[string, RequestInit]>).map(([url, init]) => ({ url, method: init.method }));
-        const bodies = (fetchMock.mock.calls as unknown as Array<[string, RequestInit]>).map(([, init]) => init.body);
-        expect(calls).toContainEqual({ url: "https://api.example.test/api/ping", method: "GET" });
-        expect(calls).toContainEqual({ url: "https://api.example.test/api/projects", method: "POST" });
-        expect(calls).toContainEqual({ url: "https://api.example.test/api/projects/search?query=launch&sort.type=createdAt&sort.direction=desc", method: "GET" });
-        expect(calls).toContainEqual({ url: "https://api.example.test/api/projects/p1", method: "GET" });
-        expect(calls).toContainEqual({ url: "https://api.example.test/api/projects/p1", method: "PATCH" });
-        expect(calls).toContainEqual({ url: "https://api.example.test/api/projects/p1/delete", method: "POST" });
-        expect(calls).toContainEqual({ url: "https://api.example.test/api/projects/p1/delete.cancel", method: "POST" });
-        expect(calls).toContainEqual({ url: "https://api.example.test/api/projects/p1/folders", method: "GET" });
-        expect(calls).toContainEqual({ url: "https://api.example.test/api/folders/f1", method: "PATCH" });
-        expect(calls).toContainEqual({ url: "https://api.example.test/api/projects/p1/files", method: "GET" });
-        expect(calls).toContainEqual({ url: "https://api.example.test/api/files/file1/upload.complete", method: "POST" });
-        expect(calls).toContainEqual({ url: "https://api.example.test/api/files/file1/tag", method: "PATCH" });
-        expect(calls).toContainEqual({ url: "https://api.example.test/api/files/file1/comments?next=next-cursor", method: "GET" });
-        expect(calls).toContainEqual({ url: "https://api.example.test/api/projects/p1/comments?prev=prev-cursor", method: "GET" });
-        expect(calls).toContainEqual({ url: "https://api.example.test/api/projects/p1/comments", method: "POST" });
-        expect(calls).toContainEqual({ url: "https://api.example.test/api/comments/comment1", method: "PATCH" });
-        expect(calls).toContainEqual({ url: "https://api.example.test/api/comments/comment1", method: "DELETE" });
-        expect(calls).toContainEqual({ url: "https://api.example.test/api/projects/p1/comment-attachments/upload.multipart", method: "POST" });
-        expect(calls).toContainEqual({ url: "https://api.example.test/api/files/file1/comment-attachments/upload.multipart", method: "POST" });
-        expect(calls).toContainEqual({ url: "https://api.example.test/api/comment-attachments/CA1234567890ABCD/upload.complete", method: "POST" });
-        expect(calls).toContainEqual({ url: "https://api.example.test/api/comment-attachments/CA1234567890ABCD/upload.cancel", method: "POST" });
-        expect(calls).toContainEqual({ url: "https://api.example.test/api/comment-attachments/CA1234567890ABCD", method: "DELETE" });
-        expect(calls).toContainEqual({ url: "https://api.example.test/api/comments/comment1/reactions", method: "DELETE" });
-        expect(calls).toContainEqual({ url: "https://api.example.test/api/skills", method: "GET" });
-        expect(calls).toContainEqual({ url: "https://api.example.test/api/skills", method: "POST" });
-        expect(calls).toContainEqual({ url: "https://api.example.test/api/skills/SK1234567890ABCD", method: "GET" });
-        expect(calls).toContainEqual({ url: "https://api.example.test/api/skills/SK1234567890ABCD", method: "PATCH" });
-        expect(calls).toContainEqual({ url: "https://api.example.test/api/skills/SK1234567890ABCD", method: "DELETE" });
-        expect(calls).toContainEqual({ url: "https://api.example.test/api/skills/SK1234567890ABCD/versions", method: "POST" });
-        expect(calls).toContainEqual({ url: "https://api.example.test/api/skill-versions/SV1234567890ABCD", method: "GET" });
-        expect(calls).toContainEqual({ url: "https://api.example.test/api/skill-versions/SV1234567890ABCD", method: "DELETE" });
-        expect(bodies).toContain(JSON.stringify({
-            name: "Launch Review",
-            description: "Public API project",
-            members: [{
-                user: { id: "00000000-0000-0000-0000-000000000001" },
-                role: "PROJECT_REVIEWER"
-            }],
-            accessRange: "ALLOW_WORKSPACE_MEMBER"
-        }));
-        expect(bodies).toContain(JSON.stringify({
-            name: "Updated Launch Review",
-            description: null,
-            accessRange: "ONLY_PROJECT_MEMBER"
-        }));
-        expect(bodies).toContain(JSON.stringify({ description: "Ready", folder: { id: "folder1" } }));
-        expect(bodies).toContain(JSON.stringify({ content: "Nice", anchor: 12, duration: 3, attachments: [{ id: "CA1234567890ABCD" }] }));
-        expect(bodies).toContain(JSON.stringify({ attachments: [{ id: "CA2234567890ABCD" }] }));
-        expect(bodies).toContain(JSON.stringify({ content: "Project note", parent: { id: "comment1" } }));
-        expect(bodies).toContain(JSON.stringify({ name: "project.txt", size: 10 }));
-        expect(bodies).toContain(JSON.stringify({ name: "file.txt", size: 20 }));
-        expect(bodies).toContain(JSON.stringify({ parts: [{ partNumber: 1, eTag: "etag" }] }));
-        expect(bodies).toContain(JSON.stringify({ content: "Updated" }));
-        expect(bodies).toContain(JSON.stringify({
-            name: "Review Helper",
-            description: "Summarizes review context.",
-            metadata: { category: "review" },
-            allowedTools: ["browser"],
-            license: "MIT"
-        }));
-        expect(bodies).toContain(JSON.stringify({
-            name: "Updated Helper",
-            default: { id: "SV1234567890ABCD" }
-        }));
-        expect(bodies).toContain(JSON.stringify({
-            metadata: null,
-            allowedTools: null,
-            license: null
-        }));
-        expect(bodies).toContain(JSON.stringify({
-            content: "Review body.",
-            note: "Initial release.",
-            isDefault: true
-        }));
+        expect(calls).toEqual([{ request, body }]);
     });
 
-    it("sends comment replies with parent object", async () => {
-        const { client, fetchMock } = createClient();
+    it("escapes values in the path", async () => {
+        const { client, calls } = createClient();
 
-        await client.comments.createForFile("file1", { content: "Reply", parent: { id: "comment1" } });
+        await client.files.get("../projects/p1");
 
-        const body = (fetchMock.mock.calls as unknown as Array<[string, RequestInit]>)[0]?.[1].body;
-
-        expect(body).toBe(JSON.stringify({ content: "Reply", parent: { id: "comment1" } }));
-    });
-
-    it("allows project creation without members", async () => {
-        const { client, fetchMock } = createClient();
-
-        await client.projects.create({
-            name: "No Member Project",
-            accessRange: "ONLY_PROJECT_MEMBER"
-        });
-
-        const body = (fetchMock.mock.calls as unknown as Array<[string, RequestInit]>)[0]?.[1].body;
-
-        expect(body).toBe(JSON.stringify({
-            name: "No Member Project",
-            accessRange: "ONLY_PROJECT_MEMBER"
-        }));
-    });
-
-    it("rejects unsupported reaction emoji before sending a request", async () => {
-        const { client, fetchMock } = createClient();
-
-        expect(() => client.reactions.create("comment1", { type: "not-emoji" })).toThrow("Unsupported reaction emoji");
-        expect(fetchMock).not.toHaveBeenCalled();
+        expect(calls[0]?.request).toBe("GET /files/..%2Fprojects%2Fp1");
     });
 });

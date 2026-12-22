@@ -1,474 +1,514 @@
-import { assertReactionEmoji } from "./apis/emoji";
-import { createComment, deleteComment, listComments, listReplies, updateComment } from "./apis/comment";
-import { cancelCommentAttachmentUpload, completeCommentAttachmentUpload, deleteCommentAttachment } from "./apis/comment-attachment";
-import type {
-    CreateFileCommentParams,
-    CreateProjectCommentParams,
-    CreateProjectParams,
-    CreateSkillParams,
-    FileTag,
-    PublishSkillVersionParams,
-    UpdateProjectParams,
-    UpdateSkillParams,
-    UploadCommentAttachmentParams,
-    UploadCommentAttachmentResult,
-    UploadFileParams,
-    UploadFileResult
-} from "./apis/common";
-import {
-    completeUpload,
-    deleteFile,
-    getFile,
-    listFiles,
-    startFileCommentAttachmentUpload,
-    startMultipartUpload,
-    updateFile,
-    updateFileTag,
-    uploadYoutubeFile
-} from "./apis/file";
-import { createFolder, deleteFolder, listFolders, updateFolder } from "./apis/folder";
-import { pingApi } from "./apis/ping";
-import {
-    cancelProjectDeletion,
-    createProjectComment,
-    createProject,
-    getProject,
-    listProjectComments,
-    scheduleProjectDeletion,
-    searchProject,
-    startProjectCommentAttachmentUpload,
-    type SearchProjectsRequest,
-    updateProject
-} from "./apis/project";
-import { createReaction, deleteReaction, listReactions } from "./apis/reaction";
-import { createSkill, deleteSkill, getSkill, listSkills, publishSkillVersion, updateSkill } from "./apis/skill";
-import { deleteSkillVersion, getSkillVersion } from "./apis/skill-version";
-import { resolveClientOptions, type ClientOptions } from "./client-options";
-import { executeEndpoint } from "./execute-endpoint";
-import { createTransport } from "./transport";
-import { uploadMultipartParts } from "./upload/multipart";
-import { normalizeUploadSource } from "./upload/source";
+import { resolveClientOptions, type ClientOptions, type ResolvedClientOptions } from "./client-options";
+import { createTransport, type HttpMethod, type Transport } from "./transport";
+import type * as T from "./types";
+import { ATTACHMENT_PART_SIZE, FILE_PART_SIZE, uploadParts } from "./upload/multipart";
+import { normalizeUploadSource, type NormalizedUploadSource } from "./upload/source";
 
 /**
- * API client for calling the Youvico HTTP API.
+ * Client for the YouViCo API.
+ *
+ * Methods resolve to the response body, or to the new ID for `upload` helpers, and reject with a `YouvicoError` when the API returns an error.
  */
 export class Client {
-    private readonly options;
-    private readonly transport;
+    private readonly options: ResolvedClientOptions;
+    private readonly transport: Transport;
 
-    /**
-     * Check whether the configured API key can reach the API.
-     */
-    public ping = () => {
-        return executeEndpoint(this.transport, pingApi, {});
-    };
-
-    /**
-     * Project endpoints.
-     */
-    public readonly projects = {
-        /**
-         * Create a project in the workspace associated with the API key.
-         */
-        create: (params: CreateProjectParams) => {
-            return executeEndpoint(this.transport, createProject, params);
-        },
-
-        /**
-         * Search projects accessible with the configured API key.
-         */
-        search: (params: SearchProjectsRequest) => {
-            return executeEndpoint(this.transport, searchProject, params);
-        },
-
-        /**
-         * Retrieve a project by ID.
-         */
-        get: (id: string) => {
-            return executeEndpoint(this.transport, getProject, { id });
-        },
-
-        /**
-         * Update project metadata.
-         */
-        update: (id: string, params: UpdateProjectParams) => {
-            return executeEndpoint(this.transport, updateProject, { id, ...params });
-        },
-
-        /**
-         * Schedule a project for deletion.
-         */
-        scheduleDeletion: (id: string) => {
-            return executeEndpoint(this.transport, scheduleProjectDeletion, { id });
-        },
-
-        /**
-         * Cancel a scheduled project deletion.
-         */
-        cancelDeletion: (id: string) => {
-            return executeEndpoint(this.transport, cancelProjectDeletion, { id });
-        }
-    };
-
-    /**
-     * Folder endpoints.
-     */
-    public readonly folders = {
-        /**
-         * List folders in a project.
-         */
-        list: (projectId: string) => {
-            return executeEndpoint(this.transport, listFolders, { projectId });
-        },
-
-        /**
-         * Create a folder in a project.
-         */
-        create: (projectId: string, params: { name: string }) => {
-            return executeEndpoint(this.transport, createFolder, { projectId, ...params });
-        },
-
-        /**
-         * Update a folder.
-         */
-        update: (id: string, params: { name?: string }) => {
-            return executeEndpoint(this.transport, updateFolder, { id, ...params });
-        },
-
-        /**
-         * Delete a folder.
-         */
-        delete: (id: string) => {
-            return executeEndpoint(this.transport, deleteFolder, { id });
-        }
-    };
-
-    /**
-     * File endpoints.
-     */
-    public readonly files = {
-        /**
-         * List files in a project.
-         */
-        list: (projectId: string) => {
-            return executeEndpoint(this.transport, listFiles, { projectId });
-        },
-
-        /**
-         * Retrieve a file by ID.
-         */
-        get: (id: string) => {
-            return executeEndpoint(this.transport, getFile, { id });
-        },
-
-        /**
-         * Start a multipart file upload.
-         *
-         * Prefer `files.upload` unless you need to manage upload parts yourself.
-         */
-        startMultipartUpload: (projectId: string, params: { name: string; size: number }) => {
-            return executeEndpoint(this.transport, startMultipartUpload, { projectId, ...params });
-        },
-
-        /**
-         * Complete a multipart file upload.
-         *
-         * Prefer `files.upload` unless you need to manage upload parts yourself.
-         */
-        completeUpload: (id: string, params: { parts: Array<{ partNumber: number; eTag: string }> }) => {
-            return executeEndpoint(this.transport, completeUpload, { id, ...params });
-        },
-
-        /**
-         * Upload a file from a path, Blob, Buffer, ArrayBuffer, or string.
-         */
-        upload: async (projectId: string, params: UploadFileParams): Promise<UploadFileResult> => {
-            const source = await normalizeUploadSource(params);
-            const upload = await this.files.startMultipartUpload(projectId, {
-                name: params.name,
-                size: source.size
-            });
-            const uploaded = await uploadMultipartParts({
-                fetch: this.options.fetch,
-                source,
-                upload: upload.data
-            });
-
-            await this.files.completeUpload(uploaded.id, {
-                parts: uploaded.parts
-            });
-
-            return { id: uploaded.id };
-        },
-
-        /**
-         * Create a file from a YouTube URL.
-         */
-        uploadYoutube: (projectId: string, params: { url: string }) => {
-            return executeEndpoint(this.transport, uploadYoutubeFile, { projectId, ...params });
-        },
-
-        /**
-         * Update file metadata.
-         */
-        update: (id: string, params: { name?: string; description?: string | null; allowRestricted?: boolean; folder?: { id: string } | null }) => {
-            return executeEndpoint(this.transport, updateFile, { id, ...params });
-        },
-
-        /**
-         * Update a file tag.
-         */
-        updateTag: (id: string, params: { tag: FileTag }) => {
-            return executeEndpoint(this.transport, updateFileTag, { id, ...params });
-        },
-
-        /**
-         * Delete a file.
-         */
-        delete: (id: string) => {
-            return executeEndpoint(this.transport, deleteFile, { id });
-        }
-    };
-
-    /**
-     * Comment endpoints.
-     */
-    public readonly comments = {
-        /**
-         * List comments for a file.
-         */
-        listForFile: (fileId: string, params: { next?: string; prev?: string } = {}) => {
-            return executeEndpoint(this.transport, listComments, { fileId, ...params });
-        },
-
-        /**
-         * List comments for a project.
-         */
-        listForProject: (projectId: string, params: { next?: string; prev?: string } = {}) => {
-            return executeEndpoint(this.transport, listProjectComments, { projectId, ...params });
-        },
-
-        /**
-         * Create a file comment or reply.
-         */
-        createForFile: (fileId: string, params: CreateFileCommentParams) => {
-            return executeEndpoint(this.transport, createComment, { fileId, ...params });
-        },
-
-        /**
-         * Create a project comment or reply.
-         */
-        createForProject: (projectId: string, params: CreateProjectCommentParams) => {
-            return executeEndpoint(this.transport, createProjectComment, { projectId, ...params });
-        },
-
-        /**
-         * Update a comment owned by the API key actor.
-         */
-        update: (id: string, params: { content: string }) => {
-            return executeEndpoint(this.transport, updateComment, { id, ...params });
-        },
-
-        /**
-         * Delete a comment owned by the API key actor.
-         */
-        delete: (id: string) => {
-            return executeEndpoint(this.transport, deleteComment, { id });
-        },
-
-        /**
-         * List replies for a comment.
-         */
-        replies: (commentId: string, params: { next?: string; prev?: string } = {}) => {
-            return executeEndpoint(this.transport, listReplies, { commentId, ...params });
-        }
-    };
-
-    /**
-     * Comment attachment endpoints.
-     */
-    public readonly commentAttachments = {
-        /**
-         * Start a multipart upload for a project comment attachment.
-         */
-        startForProject: (projectId: string, params: { name: string; size: number }) => {
-            return executeEndpoint(this.transport, startProjectCommentAttachmentUpload, { projectId, ...params });
-        },
-
-        /**
-         * Start a multipart upload for a file comment attachment.
-         */
-        startForFile: (fileId: string, params: { name: string; size: number }) => {
-            return executeEndpoint(this.transport, startFileCommentAttachmentUpload, { fileId, ...params });
-        },
-
-        /**
-         * Complete a multipart comment attachment upload.
-         */
-        completeUpload: (id: string, params: { parts: Array<{ partNumber: number; eTag: string }> }) => {
-            return executeEndpoint(this.transport, completeCommentAttachmentUpload, { id, ...params });
-        },
-
-        /**
-         * Cancel an in-progress multipart comment attachment upload.
-         */
-        cancelUpload: (id: string) => {
-            return executeEndpoint(this.transport, cancelCommentAttachmentUpload, { id });
-        },
-
-        /**
-         * Delete an uploaded comment attachment.
-         */
-        delete: (id: string) => {
-            return executeEndpoint(this.transport, deleteCommentAttachment, { id });
-        },
-
-        /**
-         * Upload a project comment attachment from a path, Blob, Buffer, ArrayBuffer, or string.
-         */
-        uploadForProject: async (projectId: string, params: UploadCommentAttachmentParams): Promise<UploadCommentAttachmentResult> => {
-            const source = await normalizeUploadSource(params);
-            const upload = await this.commentAttachments.startForProject(projectId, {
-                name: params.name,
-                size: source.size
-            });
-            const uploaded = await uploadMultipartParts({
-                fetch: this.options.fetch,
-                source,
-                upload: upload.data
-            });
-
-            await this.commentAttachments.completeUpload(uploaded.id, {
-                parts: uploaded.parts
-            });
-
-            return { id: uploaded.id };
-        },
-
-        /**
-         * Upload a file comment attachment from a path, Blob, Buffer, ArrayBuffer, or string.
-         */
-        uploadForFile: async (fileId: string, params: UploadCommentAttachmentParams): Promise<UploadCommentAttachmentResult> => {
-            const source = await normalizeUploadSource(params);
-            const upload = await this.commentAttachments.startForFile(fileId, {
-                name: params.name,
-                size: source.size
-            });
-            const uploaded = await uploadMultipartParts({
-                fetch: this.options.fetch,
-                source,
-                upload: upload.data
-            });
-
-            await this.commentAttachments.completeUpload(uploaded.id, {
-                parts: uploaded.parts
-            });
-
-            return { id: uploaded.id };
-        }
-    };
-
-    /**
-     * Reaction endpoints.
-     */
-    public readonly reactions = {
-        /**
-         * List reactions for a comment.
-         */
-        list: (commentId: string) => {
-            return executeEndpoint(this.transport, listReactions, { commentId });
-        },
-
-        /**
-         * Create a reaction with a supported Unicode emoji.
-         */
-        create: (commentId: string, params: { type: string }) => {
-            assertReactionEmoji(params.type);
-            return executeEndpoint(this.transport, createReaction, { commentId, type: params.type });
-        },
-
-        /**
-         * Delete a reaction with a supported Unicode emoji.
-         */
-        delete: (commentId: string, params: { type: string }) => {
-            assertReactionEmoji(params.type);
-            return executeEndpoint(this.transport, deleteReaction, { commentId, type: params.type });
-        }
-    };
-
-    /**
-     * Skill endpoints.
-     */
-    public readonly skills = {
-        /**
-         * List skills available to the configured API key.
-         */
-        list: () => {
-            return executeEndpoint(this.transport, listSkills, {});
-        },
-
-        /**
-         * Create a workspace skill.
-         */
-        create: (params: CreateSkillParams) => {
-            return executeEndpoint(this.transport, createSkill, params);
-        },
-
-        /**
-         * Retrieve a skill by ID.
-         */
-        get: (id: string) => {
-            return executeEndpoint(this.transport, getSkill, { id });
-        },
-
-        /**
-         * Update a workspace skill.
-         */
-        update: (id: string, params: UpdateSkillParams) => {
-            return executeEndpoint(this.transport, updateSkill, { id, ...params });
-        },
-
-        /**
-         * Delete a workspace skill.
-         */
-        delete: (id: string) => {
-            return executeEndpoint(this.transport, deleteSkill, { id });
-        },
-
-        /**
-         * Publish a new skill version.
-         */
-        publishVersion: (id: string, params: PublishSkillVersionParams) => {
-            return executeEndpoint(this.transport, publishSkillVersion, { id, ...params });
-        }
-    };
-
-    /**
-     * Skill version endpoints.
-     */
-    public readonly skillVersions = {
-        /**
-         * Retrieve rendered markdown for a skill version.
-         */
-        get: (id: string) => {
-            return executeEndpoint(this.transport, getSkillVersion, { id });
-        },
-
-        /**
-         * Delete a non-default workspace skill version.
-         */
-        delete: (id: string) => {
-            return executeEndpoint(this.transport, deleteSkillVersion, { id });
-        }
-    };
-
-    /**
-     * Create a Youvico API client.
-     */
     constructor(options: ClientOptions) {
-        const resolvedOptions = resolveClientOptions(options);
-
-        this.options = resolvedOptions;
-        this.transport = createTransport(resolvedOptions);
+        this.options = resolveClientOptions(options);
+        this.transport = createTransport(this.options);
     }
+
+    /** Check that the credential works, and see its workspace and scopes. */
+    public ping = () => this.request<T.DataResponse<T.PingResult>>("GET", "/ping");
+
+    /** Projects. */
+    public readonly projects = {
+        /** Search the projects you can access by keyword. */
+        search: (params: T.SearchProjectsParams) => {
+            return this.request<T.PaginatedResponse<T.ProjectSummary>>("QUERY", "/projects", params);
+        },
+
+        /** Get a project. */
+        get: (id: string) => {
+            return this.request<T.DataResponse<T.Project>>("GET", path`/projects/${id}`);
+        },
+
+        /** Create a project. */
+        create: (params: T.CreateProjectParams) => {
+            return this.request<T.DataResponse<T.Reference>>("POST", "/projects", params);
+        },
+
+        /** Update a project. */
+        update: (id: string, params: T.UpdateProjectParams) => {
+            return this.request<void>("PATCH", path`/projects/${id}`, params);
+        },
+
+        /** Archive a project. */
+        archive: (id: string) => {
+            return this.request<void>("POST", path`/projects/${id}/archive`);
+        },
+
+        /** Unarchive a project. */
+        unarchive: (id: string) => {
+            return this.request<void>("POST", path`/projects/${id}/unarchive`);
+        },
+
+        /** List archived projects. */
+        listArchived: (params: T.PageParams = {}) => {
+            return this.request<T.PaginatedResponse<T.ArchivedProject>>("QUERY", "/workspace/projects.archived", params);
+        },
+
+        /** Schedule a project for deletion. */
+        scheduleDeletion: (id: string) => {
+            return this.request<void>("POST", path`/projects/${id}/delete`);
+        },
+
+        /** Cancel a scheduled project deletion. */
+        cancelDeletion: (id: string) => {
+            return this.request<void>("POST", path`/projects/${id}/delete.cancel`);
+        },
+
+        /** List projects scheduled for deletion. */
+        listDeleted: () => {
+            return this.request<T.ListResponse<T.DeletedProject>>("GET", "/workspace/projects.deleted");
+        }
+    };
+
+    /** Project members and guests. */
+    public readonly projectMembers = {
+        /** List project members. */
+        list: (projectId: string) => {
+            return this.request<T.ListResponse<T.ProjectMember>>("GET", path`/projects/${projectId}/members`);
+        },
+
+        /** List project guests. */
+        listGuests: (projectId: string) => {
+            return this.request<T.ListResponse<T.ProjectGuest>>("GET", path`/projects/${projectId}/guests`);
+        },
+
+        /** Add people to a project. */
+        add: (projectId: string, params: T.AddProjectMembersParams) => {
+            return this.request<T.ListResponse<T.Reference>>("POST", path`/projects/${projectId}/members`, params);
+        },
+
+        /** Change a project member's role. */
+        update: (id: string, params: { role: T.AssignableProjectRole }) => {
+            return this.request<void>("PATCH", path`/project-members/${id}`, params);
+        },
+
+        /** Remove a project member. */
+        remove: (id: string) => {
+            return this.request<void>("DELETE", path`/project-members/${id}`);
+        }
+    };
+
+    /** Project access links. */
+    public readonly accessLinks = {
+        /** List a project's access links. */
+        list: (projectId: string) => {
+            return this.request<T.ListResponse<T.AccessLink>>("GET", path`/projects/${projectId}/access-links`);
+        },
+
+        /** Get an access link. */
+        get: (id: string) => {
+            return this.request<T.DataResponse<T.AccessLink>>("GET", path`/project-access-links/${id}`);
+        },
+
+        /** Create an access link. */
+        create: (projectId: string, params: T.CreateAccessLinkParams) => {
+            return this.request<T.DataResponse<T.Reference>>("POST", path`/projects/${projectId}/access-links`, params);
+        },
+
+        /** Update an access link. */
+        update: (id: string, params: T.UpdateAccessLinkParams) => {
+            return this.request<void>("PATCH", path`/project-access-links/${id}`, params);
+        },
+
+        /** Delete an access link. */
+        delete: (id: string) => {
+            return this.request<void>("DELETE", path`/project-access-links/${id}`);
+        }
+    };
+
+    /** Project schedules. */
+    public readonly schedules = {
+        /** List a project's schedules. */
+        list: (projectId: string) => {
+            return this.request<T.ListResponse<T.ScheduleSummary>>("GET", path`/projects/${projectId}/schedules`);
+        },
+
+        /** Get a schedule. */
+        get: (id: string) => {
+            return this.request<T.DataResponse<T.Schedule>>("GET", path`/project-schedules/${id}`);
+        },
+
+        /** Create a schedule. */
+        create: (projectId: string, params: T.CreateScheduleParams) => {
+            return this.request<T.DataResponse<T.Reference>>("POST", path`/projects/${projectId}/schedules`, params);
+        },
+
+        /** Update a schedule. */
+        update: (id: string, params: T.UpdateScheduleParams) => {
+            return this.request<void>("PATCH", path`/project-schedules/${id}`, params);
+        },
+
+        /** Delete a schedule. */
+        delete: (id: string) => {
+            return this.request<void>("DELETE", path`/project-schedules/${id}`);
+        }
+    };
+
+    /** Folders. */
+    public readonly folders = {
+        /** List a project's folders. */
+        list: (projectId: string) => {
+            return this.request<T.ListResponse<T.Folder>>("GET", path`/projects/${projectId}/folders`);
+        },
+
+        /** Get a folder. */
+        get: (id: string) => {
+            return this.request<T.DataResponse<T.Folder>>("GET", path`/folders/${id}`);
+        },
+
+        /** Create a folder. */
+        create: (projectId: string, params: T.CreateFolderParams) => {
+            return this.request<T.DataResponse<T.Reference>>("POST", path`/projects/${projectId}/folders`, params);
+        },
+
+        /** Update a folder. */
+        update: (id: string, params: T.UpdateFolderParams) => {
+            return this.request<void>("PATCH", path`/folders/${id}`, params);
+        },
+
+        /** Delete a folder. */
+        delete: (id: string) => {
+            return this.request<void>("DELETE", path`/folders/${id}`);
+        }
+    };
+
+    /** Project files. */
+    public readonly files = {
+        /** List a project's files. */
+        list: (projectId: string) => {
+            return this.request<T.ListResponse<T.ProjectFileSummary>>("GET", path`/projects/${projectId}/files`);
+        },
+
+        /** Get a file. */
+        get: (id: string) => {
+            return this.request<T.DataResponse<T.ProjectFile>>("GET", path`/files/${id}`);
+        },
+
+        /** Upload a file: split it into parts, send them, and complete the upload. */
+        upload: async (projectId: string, { path, data, ...params }: T.UploadFileParams): Promise<T.Reference> => {
+            const source = await normalizeUploadSource({ path, data } as T.UploadSource);
+            const upload = await this.files.startMultipartUpload(projectId, { ...params, size: source.size });
+
+            await this.files.completeUpload(upload.data.id, await this.sendParts(source, upload.data, FILE_PART_SIZE));
+
+            return { id: upload.data.id };
+        },
+
+        /** Start a multipart upload to send in 10,000,000-byte parts yourself. `upload` does it for you. */
+        startMultipartUpload: (projectId: string, params: T.StartFileUploadParams) => {
+            return this.request<T.DataResponse<T.MultipartUpload>>("POST", path`/projects/${projectId}/files/upload.multipart`, params);
+        },
+
+        /** Complete a multipart upload. */
+        completeUpload: (id: string, params: T.CompleteUploadParams) => {
+            return this.request<void>("POST", path`/files/${id}/upload.complete`, params);
+        },
+
+        /** Add a YouTube video. */
+        uploadYoutube: (projectId: string, params: T.UploadYoutubeParams) => {
+            return this.request<T.DataResponse<T.Reference>>("POST", path`/projects/${projectId}/files/upload.youtube`, params);
+        },
+
+        /** Update a file. */
+        update: (id: string, params: T.UpdateFileParams) => {
+            return this.request<void>("PATCH", path`/files/${id}`, params);
+        },
+
+        /** Change a file's review tag. */
+        updateTag: (id: string, params: { tag: T.FileTag }) => {
+            return this.request<void>("PATCH", path`/files/${id}/tag`, params);
+        },
+
+        /** Issue a download URL that works for one hour. */
+        getDownloadUrl: (id: string) => {
+            return this.request<T.DataResponse<T.FileDownloadUrl>>("POST", path`/files/${id}/download.url`);
+        },
+
+        /** Delete a file. */
+        delete: (id: string) => {
+            return this.request<void>("DELETE", path`/files/${id}`);
+        },
+
+        /** Start generating a file with AI. The file is ready once its `status` is `UPLOADED`. */
+        generate: (projectId: string, params: T.GenerateFileParams) => {
+            return this.request<T.DataResponse<T.Reference>>("POST", path`/projects/${projectId}/files/upload.generate`, params);
+        },
+
+        /** Estimate the credits a generation would use. */
+        estimateGeneration: (projectId: string, params: T.EstimateGenerationParams) => {
+            return this.request<T.DataResponse<{ credits: number }>>("POST", path`/projects/${projectId}/files/upload.generate/estimate`, params);
+        },
+
+        /** Get the AI job that generates a file, such as why it failed. */
+        getAiJob: (id: string) => {
+            return this.request<T.DataResponse<T.AiJob>>("GET", path`/files/${id}/ai-job`);
+        }
+    };
+
+    /** AI models for `files.generate`. */
+    public readonly aiModels = {
+        /** List the output types and models with each model's settings schema. */
+        list: () => {
+            return this.request<T.ListResponse<T.GenerationModelGroup>>("GET", "/ai/models");
+        }
+    };
+
+    /** Reference files for `files.generate`. */
+    public readonly generationAttachments = {
+        /** Upload a reference file. Use it within 23 hours. */
+        upload: async (projectId: string, { path, data, ...params }: T.UploadAttachmentParams): Promise<T.Reference> => {
+            const source = await normalizeUploadSource({ path, data } as T.UploadSource);
+            const upload = await this.generationAttachments.startUpload(projectId, { ...params, size: source.size });
+
+            await this.generationAttachments.completeUpload(upload.data.id, await this.sendParts(source, upload.data, ATTACHMENT_PART_SIZE));
+
+            return { id: upload.data.id };
+        },
+
+        /** Start a multipart upload to send in 100,000,000-byte parts yourself. `upload` does it for you. */
+        startUpload: (projectId: string, params: T.StartAttachmentUploadParams) => {
+            return this.request<T.DataResponse<T.MultipartUpload>>("POST", path`/projects/${projectId}/generation-attachments/upload.multipart`, params);
+        },
+
+        /** Complete a multipart upload. */
+        completeUpload: (id: string, params: T.CompleteUploadParams) => {
+            return this.request<void>("POST", path`/generation-attachments/${id}/upload.complete`, params);
+        }
+    };
+
+    /** Comments on files and projects. */
+    public readonly comments = {
+        /** List a file's comments. */
+        listForFile: (fileId: string, params: T.ListCommentsParams) => {
+            return this.request<T.PaginatedResponse<T.CommentSummary>>("QUERY", path`/files/${fileId}/comments`, params);
+        },
+
+        /** List a project's comments. */
+        listForProject: (projectId: string, params: T.ListCommentsParams) => {
+            return this.request<T.PaginatedResponse<T.CommentSummary>>("QUERY", path`/projects/${projectId}/comments`, params);
+        },
+
+        /** List a comment's replies. */
+        replies: (id: string, params: T.PageParams = {}) => {
+            return this.request<T.PaginatedResponse<T.CommentReply>>("QUERY", path`/comments/${id}/replies`, params);
+        },
+
+        /** Get a comment. */
+        get: (id: string) => {
+            return this.request<T.DataResponse<T.Comment>>("GET", path`/comments/${id}`);
+        },
+
+        /** Comment on a file, or reply with `parent`. */
+        createForFile: (fileId: string, params: T.CreateFileCommentParams) => {
+            return this.request<T.DataResponse<T.Reference>>("POST", path`/files/${fileId}/comments`, params);
+        },
+
+        /** Comment on a project, or reply with `parent`. */
+        createForProject: (projectId: string, params: T.CreateProjectCommentParams) => {
+            return this.request<T.DataResponse<T.Reference>>("POST", path`/projects/${projectId}/comments`, params);
+        },
+
+        /** Update your comment. */
+        update: (id: string, params: T.UpdateCommentParams) => {
+            return this.request<void>("PATCH", path`/comments/${id}`, params);
+        },
+
+        /** Delete your comment. */
+        delete: (id: string) => {
+            return this.request<void>("DELETE", path`/comments/${id}`);
+        }
+    };
+
+    /** Files attached to comments. */
+    public readonly commentAttachments = {
+        /** Upload an attachment for a file comment. */
+        uploadForFile: async (fileId: string, params: T.UploadAttachmentParams) => {
+            return await this.uploadCommentAttachment(params, start => this.commentAttachments.startForFile(fileId, start));
+        },
+
+        /** Upload an attachment for a project comment. */
+        uploadForProject: async (projectId: string, params: T.UploadAttachmentParams) => {
+            return await this.uploadCommentAttachment(params, start => this.commentAttachments.startForProject(projectId, start));
+        },
+
+        /** Start a multipart upload for a file comment to send in 100,000,000-byte parts yourself. */
+        startForFile: (fileId: string, params: T.StartAttachmentUploadParams) => {
+            return this.request<T.DataResponse<T.MultipartUpload>>("POST", path`/files/${fileId}/comment-attachments/upload.multipart`, params);
+        },
+
+        /** Start a multipart upload for a project comment to send in 100,000,000-byte parts yourself. */
+        startForProject: (projectId: string, params: T.StartAttachmentUploadParams) => {
+            return this.request<T.DataResponse<T.MultipartUpload>>("POST", path`/projects/${projectId}/comment-attachments/upload.multipart`, params);
+        },
+
+        /** Complete a multipart upload. */
+        completeUpload: (id: string, params: T.CompleteUploadParams) => {
+            return this.request<void>("POST", path`/comment-attachments/${id}/upload.complete`, params);
+        },
+
+        /** Cancel a multipart upload. */
+        cancelUpload: (id: string) => {
+            return this.request<void>("POST", path`/comment-attachments/${id}/upload.cancel`);
+        },
+
+        /** Issue a download URL. */
+        getDownloadUrl: (id: string) => {
+            return this.request<T.DataResponse<T.DownloadUrl>>("POST", path`/comment-attachments/${id}/download.url`);
+        },
+
+        /** Delete an attachment. */
+        delete: (id: string) => {
+            return this.request<void>("DELETE", path`/comment-attachments/${id}`);
+        }
+    };
+
+    /** Emoji reactions to comments. */
+    public readonly reactions = {
+        /** List a comment's reactions. */
+        list: (commentId: string) => {
+            return this.request<T.ListResponse<T.Reaction>>("GET", path`/comments/${commentId}/reactions`);
+        },
+
+        /** React with an emoji slug such as `thumbs_up`. */
+        create: (commentId: string, params: { emoji: { slug: string } }) => {
+            return this.request<void>("POST", path`/comments/${commentId}/reactions`, params);
+        },
+
+        /** Remove your reaction. */
+        delete: (commentId: string, slug: string) => {
+            return this.request<void>("DELETE", path`/comments/${commentId}/reactions/${slug}`);
+        }
+    };
+
+    /** Workspace skills. */
+    public readonly skills = {
+        /** List skills. */
+        list: () => {
+            return this.request<T.ListResponse<T.SkillSummary>>("GET", "/skills");
+        },
+
+        /** Get a skill and its versions. */
+        get: (id: string) => {
+            return this.request<T.DataResponse<T.Skill>>("GET", path`/skills/${id}`);
+        },
+
+        /** Create a skill from the zip package of an Agent Skills folder. */
+        create: async (params: T.UploadSkillParams) => {
+            return await this.request<T.DataResponse<T.Reference>>("POST", "/skills", await skillPackage(params));
+        },
+
+        /** Upload a new version, which becomes the skill's default. */
+        publishVersion: async (id: string, params: T.UploadSkillParams) => {
+            return await this.request<T.DataResponse<T.Reference>>("POST", path`/skills/${id}/versions`, await skillPackage(params));
+        },
+
+        /** Change a skill's default version. */
+        update: (id: string, params: { default: T.Reference }) => {
+            return this.request<void>("PATCH", path`/skills/${id}`, params);
+        },
+
+        /** Delete a skill. */
+        delete: (id: string) => {
+            return this.request<void>("DELETE", path`/skills/${id}`);
+        }
+    };
+
+    /** Skill versions. */
+    public readonly skillVersions = {
+        /** Issue a download URL for a version's package. */
+        getDownloadUrl: (id: string) => {
+            return this.request<T.DataResponse<T.DownloadUrl>>("POST", path`/skill-versions/${id}/download.url`);
+        },
+
+        /** Delete a version. */
+        delete: (id: string) => {
+            return this.request<void>("DELETE", path`/skill-versions/${id}`);
+        }
+    };
+
+    /** The workspace the credential belongs to. */
+    public readonly workspace = {
+        /** List workspace members. */
+        listMembers: () => {
+            return this.request<T.ListResponse<T.WorkspaceMember>>("GET", "/workspace/members");
+        },
+
+        /** List each member's credit limit and use. */
+        listMemberCredits: () => {
+            return this.request<T.ListResponse<T.MemberCredits>>("GET", "/workspace/members/credits");
+        },
+
+        /** List plan credits. */
+        listPlanCredits: (params: T.PageParams = {}) => {
+            return this.request<T.PaginatedResponse<T.PlanCredit>>("QUERY", "/workspace/plan-credits", params);
+        },
+
+        /** List purchased credits. */
+        listPurchasedCredits: (params: T.PageParams = {}) => {
+            return this.request<T.PaginatedResponse<T.PurchasedCredit>>("QUERY", "/workspace/purchased-credits", params);
+        },
+
+        /** Get the workspace's usage and limits. */
+        getUsage: () => {
+            return this.request<T.DataResponse<T.WorkspaceUsage>>("GET", "/workspace/usage");
+        }
+    };
+
+    private request<R>(method: HttpMethod, path: string, body?: unknown) {
+        return this.transport.request<R>({ method, path, body });
+    }
+
+    private sendParts(source: NormalizedUploadSource, upload: T.MultipartUpload, partSize: number) {
+        return uploadParts({ fetch: this.options.fetch, source, upload, partSize });
+    }
+
+    private async uploadCommentAttachment(
+        { path, data, name }: T.UploadAttachmentParams,
+        start: (params: T.StartAttachmentUploadParams) => Promise<T.DataResponse<T.MultipartUpload>>
+    ): Promise<T.Reference> {
+        const source = await normalizeUploadSource({ path, data } as T.UploadSource);
+        const upload = await start({ name, size: source.size });
+        let parts: T.CompleteUploadParams;
+
+        try {
+            parts = await this.sendParts(source, upload.data, ATTACHMENT_PART_SIZE);
+        }
+        catch (error) {
+            // Release the unfinished upload. The part failure is the error to report.
+            await this.commentAttachments.cancelUpload(upload.data.id).catch(() => undefined);
+            throw error;
+        }
+
+        await this.commentAttachments.completeUpload(upload.data.id, parts);
+
+        return { id: upload.data.id };
+    }
+}
+
+/** Builds a request path with its values escaped. */
+function path(strings: TemplateStringsArray, ...values: string[]) {
+    return strings.reduce((result, part, index) => result + encodeURIComponent(values[index - 1] ?? "") + part);
+}
+
+async function skillPackage(params: T.UploadSkillParams) {
+    const source = await normalizeUploadSource(params);
+    const form = new FormData();
+
+    form.set("file", new Blob([await source.readPart(0, source.size) as BlobPart], { type: "application/zip" }), "skill.zip");
+
+    return form;
 }

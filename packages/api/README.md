@@ -43,15 +43,23 @@ const youvico = new Client({ apiKey: process.env.YOUVICO_API_KEY! });
 ### Basic Usage
 
 ```ts
-const projects = await youvico.projects.search({
-    query: "launch"
-});
+const { data: projects } = await youvico.projects.search({ keyword: "launch" });
 
-const project = projects.data[0];
-
-if (project) {
-    const files = await youvico.files.list(project.id);
+if (projects[0]) {
+    const { data: files } = await youvico.files.list(projects[0].id);
 }
+```
+
+### Upload Files
+
+`files.upload` splits the file into parts, sends them, and completes the upload. Pass a `path` in Node.js, or the content as `data`.
+
+```ts
+const { id } = await youvico.files.upload("<project ID>", {
+    name: "launch-cut.mp4",
+    path: "./launch-cut.mp4",
+    allowRestricted: false
+});
 ```
 
 ## Workload Identity Federation
@@ -226,7 +234,7 @@ const youvico = new Client({
 
 ## Error Handling
 
-Unsuccessful API responses throw `YouvicoError`.
+Unsuccessful API responses throw `YouvicoError`. Branch on `code`, which is the same in every language.
 
 ```ts
 import { YouvicoError } from "@youvico/api";
@@ -236,16 +244,44 @@ try {
 }
 catch (error) {
     if (error instanceof YouvicoError) {
-        console.error(error.status, error.code, error.message);
+        console.error(error.status, error.code, error.message, error.requestId);
     }
 
     throw error;
 }
 ```
 
+## Upgrading from 3.x
+
+- `projects.search` takes `keyword` instead of `query`, and lists page with `next` and `prev`.
+- `comments.listForFile` and `comments.listForProject` require `sort`.
+- `files.upload`, `files.startMultipartUpload`, `files.uploadYoutube`, and `folders.create` require `allowRestricted`. `projects.create` requires `members`.
+- `files.update` no longer moves a file to another folder.
+- Reactions use emoji slugs: `reactions.create(id, { emoji: { slug: "thumbs_up" } })` and `reactions.delete(id, "thumbs_up")`.
+- `skills.create` and `skills.publishVersion` upload a zip package, and `skillVersions.getDownloadUrl` replaces `skillVersions.get`.
+- `YouvicoError` has `details` and `requestId`, and no longer has `authenticated`.
+- Comment attachment uploads cancel themselves when a part fails, and a part that gets `403` or `404` is not sent again.
+- Renamed types:
+
+| 3.x | 4.0 |
+| --- | --- |
+| `File`, `FileDetails` | `ProjectFileSummary`, `ProjectFile` |
+| `SkillDetail`, `SkillVersionSummary` | `Skill`, `Skill["versions"][number]` |
+| `CursorPaginatedResponse`, `OffsetPaginatedResponse`, `CursorPage`, `OffsetPage` | `PaginatedResponse`, `PaginatedResponse["page"]` |
+| `UploadData` | `UploadSource` |
+| `UploadCommentAttachmentParams` | `UploadAttachmentParams` |
+| `CreateSkillParams`, `PublishSkillVersionParams` | `UploadSkillParams` |
+| `UploadFileResult`, `UploadCommentAttachmentResult`, `CommentAttachmentReference` | `Reference` |
+| `CommentAuthor` | `PersonReference` |
+| `CompleteUploadPart` | `CompleteUploadParams["parts"][number]` |
+| `PingWorkspace` | `PingResult["workspace"]` |
+| `UpdateSkillParams` | `{ default: Reference }` |
+
+- `SkillVersionMarkdown` is removed with `skillVersions.get`.
+
 ## Docs
 
-See the [YouViCo SDK guide](https://developers.youvico.com/guides/sdk) for full usage documentation.
+See the [YouViCo SDK guide](https://platform.youvico.com/docs/guides/sdk) for full usage documentation.
 
 ## License
 

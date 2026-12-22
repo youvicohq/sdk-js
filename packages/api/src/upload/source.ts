@@ -1,30 +1,40 @@
-import type { UploadFileParams } from "../apis/common";
+import type { UploadSource } from "../types";
 
 export type NormalizedUploadSource = {
     size: number;
     readPart(start: number, end: number): Promise<BodyInit>;
 };
 
-export async function normalizeUploadSource(params: UploadFileParams): Promise<NormalizedUploadSource> {
-    if (params.path && params.data !== undefined) {
+export async function normalizeUploadSource({ path, data }: UploadSource): Promise<NormalizedUploadSource> {
+    if (path !== undefined && data !== undefined) {
         throw new TypeError("Provide either path or data, not both.");
     }
 
-    if (params.path) {
+    if (path !== undefined) {
         // Imported lazily so browser bundles do not pull in node:fs.
         const { open, stat } = await import("node:fs/promises");
-        const fileStat = await stat(params.path);
 
         return {
-            size: fileStat.size,
+            size: (await stat(path)).size,
             async readPart(start, end) {
-                const handle = await open(params.path!, "r");
+                const handle = await open(path, "r");
 
                 try {
                     const buffer = Buffer.alloc(end - start);
-                    const result = await handle.read(buffer, 0, buffer.length, start);
+                    let length = 0;
 
-                    return buffer.subarray(0, result.bytesRead) as unknown as BodyInit;
+                    // One read can return fewer bytes than asked for.
+                    while (length < buffer.length) {
+                        const { bytesRead } = await handle.read(buffer, length, buffer.length - length, start + length);
+
+                        if (!bytesRead) {
+                            throw new Error(`${path} changed while it was being uploaded.`);
+                        }
+
+                        length += bytesRead;
+                    }
+
+                    return buffer as unknown as BodyInit;
                 }
                 finally {
                     await handle.close();
@@ -33,36 +43,15 @@ export async function normalizeUploadSource(params: UploadFileParams): Promise<N
         };
     }
 
-    if (params.data === undefined) {
+    if (data === undefined) {
         throw new TypeError("Upload requires path or data.");
     }
 
-    const bytes = await toUint8Array(params.data);
-
-    return {
-        size: bytes.byteLength,
-        async readPart(start, end) {
-            return bytes.subarray(start, end) as unknown as BodyInit;
-        }
-    };
-}
-
-async function toUint8Array(data: NonNullable<UploadFileParams["data"]>) {
-    if (typeof data === "string") {
-        return new TextEncoder().encode(data);
+    if (data instanceof Blob) {
+        return { size: data.size, readPart: async (start, end) => data.slice(start, end) };
     }
 
-    if (data instanceof Uint8Array) {
-        return data;
-    }
+    const bytes = typeof data === "string" ? new TextEncoder().encode(data) : new Uint8Array(data as ArrayBuffer);
 
-    if (data instanceof ArrayBuffer) {
-        return new Uint8Array(data);
-    }
-
-    if (typeof Blob !== "undefined" && data instanceof Blob) {
-        return new Uint8Array(await data.arrayBuffer());
-    }
-
-    return new Uint8Array(data as unknown as ArrayBuffer);
+    return { size: bytes.byteLength, readPart: async (start, end) => bytes.subarray(start, end) as unknown as BodyInit };
 }

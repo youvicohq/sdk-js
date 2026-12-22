@@ -283,7 +283,6 @@ async function exchange(context: CredentialsContext, ruleId: string, identityTok
                 status: response.status,
                 message: "Token exchange returned an invalid response.",
                 code: undefined,
-                authenticated: undefined,
                 headers: response.headers,
                 body
             });
@@ -321,7 +320,6 @@ function buildOAuthError(response: Response, body: unknown) {
         status: response.status,
         message: `Workload identity token exchange failed: ${description ?? code ?? response.statusText}`,
         code,
-        authenticated: false,
         headers: response.headers,
         body
     });

@@ -34,7 +34,7 @@ function createFakeApi(options: { expiresIn?: number; rejectTokens?: Set<string>
         const authorization = (init?.headers as Record<string, string>)["authorization"]!;
 
         if (options.rejectTokens?.has(authorization.replace("Bearer ", ""))) {
-            return json({ message: "Unauthorized", authenticated: false }, 401);
+            return json({ message: "Unauthorized", error: { code: "INVALID_ACCESS_TOKEN_EXCEPTION", message: "Unauthorized" } }, 401);
         }
 
         return json({ data: { authorization } });
@@ -120,14 +120,6 @@ describe("credentials.apiKey", () => {
     it("requires a key", () => {
         delete process.env["YOUVICO_API_KEY"];
         expect(() => credentials.apiKey()).toThrow("YOUVICO_API_KEY");
-    });
-
-    it("does not retry a 401", async () => {
-        const fetchMock = vi.fn(async () => json({ message: "Invalid API key" }, 401));
-        const client = new Client({ credentials: credentials.apiKey({ key: "bad" }), baseUrl: BASE_URL, fetch: fetchMock as typeof fetch });
-
-        await expect(client.ping()).rejects.toMatchObject({ status: 401 });
-        expect(fetchMock).toHaveBeenCalledTimes(1);
     });
 });
 

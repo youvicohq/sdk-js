@@ -6,6 +6,5 @@ export default defineConfig({
     dts: true,
     sourcemap: false,
     clean: true,
-    noExternal: ["unicode-emoji-json"],
     target: "es2022"
 });

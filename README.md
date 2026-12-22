@@ -2,7 +2,7 @@
 
 The YouViCo JavaScript SDK is a collection of packages for building with YouViCo from Node.js and TypeScript applications.
 
-Visit the [YouViCo developer docs](https://developers.youvico.com/guides/getting-started) for guides, API concepts, and examples.
+Visit the [YouViCo developer docs](https://platform.youvico.com/docs/guides/getting-started) for guides, API concepts, and examples.
 
 ## Packages
 
@@ -34,11 +34,11 @@ const youvico = new Client({
 });
 
 const projects = await youvico.projects.search({
-    query: "launch"
+    keyword: "launch"
 });
 ```
 
-See the [`@youvico/api` package README](./packages/api) and the [SDK guide](https://developers.youvico.com/guides/sdk) for more details.
+See the [`@youvico/api` package README](./packages/api) and the [SDK guide](https://platform.youvico.com/docs/guides/sdk) for more details.
 
 ## Requirements
 

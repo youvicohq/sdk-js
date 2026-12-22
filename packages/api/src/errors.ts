@@ -1,36 +1,42 @@
 export type YouvicoErrorBody = {
-    message?: string;
-    code?: string;
-    authenticated?: boolean;
-    [key: string]: unknown;
+    error: {
+        code: string;
+        message: string;
+        details?: Record<string, unknown>;
+    };
 };
 
 /**
- * Error thrown when the Youvico API returns an unsuccessful response.
+ * Error thrown when the API returns an unsuccessful response.
  */
 export class YouvicoError extends Error {
     /**
-     * HTTP status code returned by the API.
+     * HTTP status code.
      */
     readonly status: number;
 
     /**
-     * API error code, when provided.
+     * API error code. It is the same in every language, so branch on this value.
      */
     readonly code: string | undefined;
 
     /**
-     * Authentication state reported by the API, when provided.
+     * Extra information, only for some errors.
      */
-    readonly authenticated: boolean | undefined;
+    readonly details: Record<string, unknown> | undefined;
 
     /**
-     * Response headers returned by the API.
+     * ID of the failed request, to include when you report an error.
+     */
+    readonly requestId: string | undefined;
+
+    /**
+     * Response headers.
      */
     readonly headers: Headers;
 
     /**
-     * Parsed API error response body.
+     * Parsed response body.
      */
     readonly body: unknown;
 
@@ -38,7 +44,7 @@ export class YouvicoError extends Error {
         status: number;
         message: string;
         code: string | undefined;
-        authenticated: boolean | undefined;
+        details?: Record<string, unknown> | undefined;
         headers: Headers;
         body: unknown;
     }) {
@@ -46,7 +52,8 @@ export class YouvicoError extends Error {
         this.name = "YouvicoError";
         this.status = options.status;
         this.code = options.code;
-        this.authenticated = options.authenticated;
+        this.details = options.details;
+        this.requestId = options.headers.get("x-youvico-request-id") ?? undefined;
         this.headers = options.headers;
         this.body = options.body;
     }

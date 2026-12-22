@@ -1,15 +1,14 @@
 import type { ResolvedClientOptions } from "./client-options";
 import { YouvicoError, type YouvicoErrorBody } from "./errors";
-import { serializeQuery, type QueryObject } from "./query";
 
-export type HttpMethod = "GET" | "POST" | "PATCH" | "DELETE";
+export type HttpMethod = "GET" | "QUERY" | "POST" | "PATCH" | "DELETE";
 
 export type RequestOptions = {
     method: HttpMethod;
     path: string;
-    query?: QueryObject;
+
+    /** Sent as JSON, or as it is when it is a `FormData`. */
     body?: unknown;
-    headers?: Record<string, string>;
 };
 
 export type Transport = {
@@ -37,14 +36,14 @@ export function createTransport(options: ResolvedClientOptions): Transport {
                 };
 
                 if (requestOptions.body !== undefined) {
-                    init.body = JSON.stringify(requestOptions.body);
+                    init.body = requestOptions.body instanceof FormData ? requestOptions.body : JSON.stringify(requestOptions.body);
                 }
 
                 if (controller) {
                     init.signal = controller.signal;
                 }
 
-                const url = buildUrl(options.baseUrl, requestOptions.path, requestOptions.query);
+                const url = buildUrl(options.baseUrl, requestOptions.path);
                 let response = await options.fetch(url, init);
 
                 // A cached token can be revoked or expire early: drop it, get a new one, retry once.
@@ -76,21 +75,24 @@ export function createTransport(options: ResolvedClientOptions): Transport {
     };
 }
 
-function buildUrl(baseUrl: string, path: string, query?: QueryObject) {
+function buildUrl(baseUrl: string, path: string) {
     const normalizedBase = baseUrl.replace(/\/+$/, "");
     const normalizedPath = path.startsWith("/") ? path : `/${path}`;
 
-    return `${normalizedBase}${normalizedPath}${serializeQuery(query)}`;
+    return `${normalizedBase}${normalizedPath}`;
 }
 
 function buildHeaders(options: ResolvedClientOptions, requestOptions: RequestOptions, token: string) {
     const headers: Record<string, string> = {
         ...lowercaseHeaders(options.headers),
-        ...lowercaseHeaders(requestOptions.headers ?? {}),
         authorization: `Bearer ${token}`
     };
 
-    if (requestOptions.body !== undefined && !headers["content-type"]) {
+    if (requestOptions.body instanceof FormData) {
+        // fetch adds the multipart boundary itself.
+        delete headers["content-type"];
+    }
+    else if (requestOptions.body !== undefined) {
         headers["content-type"] = "application/json";
     }
 
@@ -103,13 +105,13 @@ function lowercaseHeaders(headers: Record<string, string>) {
 
 async function buildError(response: Response) {
     const body = await readErrorBody(response);
-    const errorBody = isErrorBody(body) ? body : undefined;
+    const error = isErrorBody(body) ? body.error : undefined;
 
     return new YouvicoError({
         status: response.status,
-        message: errorBody?.message ?? response.statusText,
-        code: errorBody?.code,
-        authenticated: errorBody?.authenticated,
+        message: error?.message ?? (response.statusText || `Request failed with status ${response.status}.`),
+        code: error?.code,
+        details: error?.details,
         headers: response.headers,
         body
     });
@@ -126,5 +128,5 @@ async function readErrorBody(response: Response) {
 }
 
 function isErrorBody(value: unknown): value is YouvicoErrorBody {
-    return typeof value === "object" && value !== null;
+    return typeof value === "object" && value !== null && typeof (value as YouvicoErrorBody).error === "object" && (value as YouvicoErrorBody).error !== null;
 }
