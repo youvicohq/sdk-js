@@ -27,15 +27,13 @@ pnpm add @youvico/api
 ## Usage
 
 ```ts
-import { Client } from "@youvico/api";
+import { Client, credentials } from "@youvico/api";
 
 const youvico = new Client({
-    apiKey: process.env.YOUVICO_API_KEY!
+    credentials: credentials.apiKey()
 });
 
-const projects = await youvico.projects.search({
-    keyword: "launch"
-});
+const { data: projects } = await youvico.projects.list();
 ```
 
 See the [`@youvico/api` package README](./packages/api) and the [SDK guide](https://platform.youvico.com/docs/guides/sdk) for more details.

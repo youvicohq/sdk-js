@@ -79,9 +79,8 @@ describe("credentials option", () => {
         expect(authorizationOf(fetchMock.mock.calls[0]!)).toBe("Bearer obj-token");
     });
 
-    it("rejects missing or conflicting auth options", () => {
-        expect(() => new Client({} as never)).toThrow("Provide apiKey or credentials.");
-        expect(() => new Client({ apiKey: "k", credentials: async () => "t" } as never)).toThrow("not both");
+    it("rejects missing credentials", () => {
+        expect(() => new Client({} as never)).toThrow("credentials must be");
     });
 
     it("does not retry a 401 for credentials without invalidate", async () => {

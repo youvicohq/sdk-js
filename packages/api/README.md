@@ -34,20 +34,24 @@ const youvico = new Client({
 });
 ```
 
-`credentials.apiKey()` reads `YOUVICO_API_KEY`. To pass the key explicitly, use `credentials.apiKey({ key: "..." })`. The `apiKey` option is a shorthand for the same thing:
-
-```ts
-const youvico = new Client({ apiKey: process.env.YOUVICO_API_KEY! });
-```
+`credentials.apiKey()` reads `YOUVICO_API_KEY`. To pass the key explicitly, use `credentials.apiKey({ key: "..." })`.
 
 ### Basic Usage
 
 ```ts
-const { data: projects } = await youvico.projects.search({ keyword: "launch" });
+const { data: projects } = await youvico.projects.list();
 
 if (projects[0]) {
     const { data: files } = await youvico.files.list(projects[0].id);
 }
+```
+
+### Search
+
+`workspace.search` finds projects, files, comments or comment attachments, one `type` at a time.
+
+```ts
+const { data: files, page } = await youvico.workspace.search({ type: "FILE", keyword: "launch" });
 ```
 
 ### Upload Files
@@ -61,6 +65,24 @@ const { id } = await youvico.files.upload("<project ID>", {
     allowRestricted: false
 });
 ```
+
+### Edit Drafts
+
+A draft is a video or image being edited, made of nodes. Reading drafts needs the `drafts:read` scope and changing them needs `drafts:write`.
+
+```ts
+const { data: draft } = await youvico.drafts.create("<project ID>", { name: "Teaser", type: "VIDEO" });
+
+// The allowed parents and the JSON Schema of `data` for each type.
+const { data: rules } = await youvico.drafts.listNodeRules(draft.id, { types: ["SEQUENCE", "TRACK"] });
+
+const { data: nodes } = await youvico.drafts.listNodes(draft.id);
+const { data: result } = await youvico.drafts.updateNodes(draft.id, {
+    deleted: nodes.map(node => ({ id: node.id }))
+});
+```
+
+`updateNodes` skips a node it cannot place and returns it with `isApplied: false`; the other nodes are still applied. An edit cannot be undone, so call `drafts.duplicate` before a large one.
 
 ## Workload Identity Federation
 
@@ -251,9 +273,15 @@ catch (error) {
 }
 ```
 
+## Upgrading from 4.x
+
+- The `apiKey` client option is removed. Use `credentials: credentials.apiKey({ key })`.
+- `projects.search` and the `SearchProjectsParams` type are removed. Use `workspace.search({ type: "PROJECT", keyword })`, or `projects.list` for the projects you joined.
+- `files.getAiJob` and the `AiJob` type are removed. Read `generation` on the file from `files.get` or `files.list`: it has the job's `status` and `error`.
+
 ## Upgrading from 3.x
 
-- `projects.search` takes `keyword` instead of `query`, and lists page with `next` and `prev`.
+- Lists page with `next` and `prev`.
 - `comments.listForFile` and `comments.listForProject` require `sort`.
 - `files.upload`, `files.startMultipartUpload`, `files.uploadYoutube`, and `folders.create` require `allowRestricted`. `projects.create` requires `members`.
 - `files.update` no longer moves a file to another folder.

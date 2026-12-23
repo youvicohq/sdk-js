@@ -50,7 +50,7 @@ function createClient(partSize: number, failures: Record<number, number> = {}, f
     });
 
     return {
-        client: new Client({ apiKey: "secret", baseUrl: "https://api.example.test/api", fetch: fetchMock as unknown as typeof fetch }),
+        client: new Client({ credentials: async () => "secret", baseUrl: "https://api.example.test/api", fetch: fetchMock as unknown as typeof fetch }),
         calls,
         received: () => received
     };

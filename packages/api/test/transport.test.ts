@@ -8,7 +8,7 @@ function createTestTransport(response: () => Response) {
 
     return {
         transport: createTransport(resolveClientOptions({
-            apiKey: "secret",
+            credentials: async () => "secret",
             baseUrl: "https://api.example.test/api",
             headers: { "X-App": "demo" },
             fetch: fetchMock as unknown as typeof fetch

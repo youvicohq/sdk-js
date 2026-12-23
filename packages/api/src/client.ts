@@ -23,9 +23,9 @@ export class Client {
 
     /** Projects. */
     public readonly projects = {
-        /** Search the projects you can access by keyword. */
-        search: (params: T.SearchProjectsParams) => {
-            return this.request<T.PaginatedResponse<T.ProjectSummary>>("QUERY", "/projects", params);
+        /** List the projects you joined. Archived projects and ones scheduled for deletion are left out. */
+        list: () => {
+            return this.request<T.ListResponse<T.JoinedProject>>("GET", "/workspace/projects");
         },
 
         /** Get a project. */
@@ -180,6 +180,11 @@ export class Client {
             return this.request<void>("PATCH", path`/folders/${id}`, params);
         },
 
+        /** Move folders into a parent and set their display order. */
+        updateOrder: (projectId: string, params: T.UpdateFolderOrderParams) => {
+            return this.request<void>("PATCH", path`/projects/${projectId}/folders.order`, params);
+        },
+
         /** Delete a folder. */
         delete: (id: string) => {
             return this.request<void>("DELETE", path`/folders/${id}`);
@@ -228,6 +233,11 @@ export class Client {
             return this.request<void>("PATCH", path`/files/${id}`, params);
         },
 
+        /** Move files into a folder and set their display order. */
+        updateOrder: (projectId: string, params: T.UpdateFileOrderParams) => {
+            return this.request<void>("PATCH", path`/projects/${projectId}/files.order`, params);
+        },
+
         /** Change a file's review tag. */
         updateTag: (id: string, params: { tag: T.FileTag }) => {
             return this.request<void>("PATCH", path`/files/${id}/tag`, params);
@@ -243,7 +253,7 @@ export class Client {
             return this.request<void>("DELETE", path`/files/${id}`);
         },
 
-        /** Start generating a file with AI. The file is ready once its `status` is `UPLOADED`. */
+        /** Start generating a file with AI. The file is ready once its `status` is `UPLOADED`, and `generation.error` says why it failed. */
         generate: (projectId: string, params: T.GenerateFileParams) => {
             return this.request<T.DataResponse<T.Reference>>("POST", path`/projects/${projectId}/files/upload.generate`, params);
         },
@@ -251,11 +261,44 @@ export class Client {
         /** Estimate the credits a generation would use. */
         estimateGeneration: (projectId: string, params: T.EstimateGenerationParams) => {
             return this.request<T.DataResponse<{ credits: number }>>("POST", path`/projects/${projectId}/files/upload.generate/estimate`, params);
+        }
+    };
+
+    /** Video and image drafts being edited. */
+    public readonly drafts = {
+        /** List a project's drafts. */
+        list: (projectId: string) => {
+            return this.request<T.ListResponse<T.DraftSummary>>("GET", path`/projects/${projectId}/drafts`);
         },
 
-        /** Get the AI job that generates a file, such as why it failed. */
-        getAiJob: (id: string) => {
-            return this.request<T.DataResponse<T.AiJob>>("GET", path`/files/${id}/ai-job`);
+        /** Get a draft. */
+        get: (id: string) => {
+            return this.request<T.DataResponse<T.Draft>>("GET", path`/drafts/${id}`);
+        },
+
+        /** Create an empty draft. */
+        create: (projectId: string, params: { name: string; type: T.DraftType }) => {
+            return this.request<T.DataResponse<T.Reference>>("POST", path`/projects/${projectId}/drafts`, params);
+        },
+
+        /** Copy a draft into the same project. */
+        duplicate: (id: string, params: { name: string }) => {
+            return this.request<T.DataResponse<T.Reference>>("POST", path`/drafts/${id}/duplicate`, params);
+        },
+
+        /** List a draft's nodes. A parent comes before its children, and siblings are in display order. */
+        listNodes: (id: string, params: T.ListDraftNodesParams = {}) => {
+            return this.request<T.PaginatedResponse<T.DraftNode>>("QUERY", path`/drafts/${id}/nodes`, params);
+        },
+
+        /** List the allowed parents and the `data` schema of node types. Types the draft does not use are left out. */
+        listNodeRules: (id: string, params: { types: T.DraftNodeType[] }) => {
+            return this.request<T.ListResponse<T.DraftNodeRule>>("QUERY", path`/drafts/${id}/node-rules`, params);
+        },
+
+        /** Add, change, move and delete nodes. This cannot be undone, and skipped nodes come back with `isApplied: false`. */
+        updateNodes: (id: string, params: T.UpdateDraftNodesParams) => {
+            return this.request<T.DataResponse<T.UpdateDraftNodesResult>>("PATCH", path`/drafts/${id}/nodes`, params);
         }
     };
 
@@ -290,7 +333,7 @@ export class Client {
         }
     };
 
-    /** Comments on files and projects. */
+    /** Comments on files, projects and drafts. */
     public readonly comments = {
         /** List a file's comments. */
         listForFile: (fileId: string, params: T.ListCommentsParams) => {
@@ -300,6 +343,11 @@ export class Client {
         /** List a project's comments. */
         listForProject: (projectId: string, params: T.ListCommentsParams) => {
             return this.request<T.PaginatedResponse<T.CommentSummary>>("QUERY", path`/projects/${projectId}/comments`, params);
+        },
+
+        /** List a draft's comments. */
+        listForDraft: (draftId: string, params: T.ListCommentsParams) => {
+            return this.request<T.PaginatedResponse<T.DraftCommentSummary>>("QUERY", path`/drafts/${draftId}/comments`, params);
         },
 
         /** List a comment's replies. */
@@ -322,6 +370,11 @@ export class Client {
             return this.request<T.DataResponse<T.Reference>>("POST", path`/projects/${projectId}/comments`, params);
         },
 
+        /** Comment on a draft or one of its nodes, or reply with `parent`. */
+        createForDraft: (draftId: string, params: T.CreateDraftCommentParams) => {
+            return this.request<T.DataResponse<T.Reference>>("POST", path`/drafts/${draftId}/comments`, params);
+        },
+
         /** Update your comment. */
         update: (id: string, params: T.UpdateCommentParams) => {
             return this.request<void>("PATCH", path`/comments/${id}`, params);
@@ -340,7 +393,7 @@ export class Client {
             return await this.uploadCommentAttachment(params, start => this.commentAttachments.startForFile(fileId, start));
         },
 
-        /** Upload an attachment for a project comment. */
+        /** Upload an attachment for a project or draft comment. */
         uploadForProject: async (projectId: string, params: T.UploadAttachmentParams) => {
             return await this.uploadCommentAttachment(params, start => this.commentAttachments.startForProject(projectId, start));
         },
@@ -350,7 +403,7 @@ export class Client {
             return this.request<T.DataResponse<T.MultipartUpload>>("POST", path`/files/${fileId}/comment-attachments/upload.multipart`, params);
         },
 
-        /** Start a multipart upload for a project comment to send in 100,000,000-byte parts yourself. */
+        /** Start a multipart upload for a project or draft comment to send in 100,000,000-byte parts yourself. */
         startForProject: (projectId: string, params: T.StartAttachmentUploadParams) => {
             return this.request<T.DataResponse<T.MultipartUpload>>("POST", path`/projects/${projectId}/comment-attachments/upload.multipart`, params);
         },
@@ -442,6 +495,11 @@ export class Client {
 
     /** The workspace the credential belongs to. */
     public readonly workspace = {
+        /** Search one type of item you can access by keyword. */
+        search: <Type extends T.SearchType>(params: T.SearchParams<Type>) => {
+            return this.request<T.PaginatedResponse<T.SearchResults[Type]>>("QUERY", "/workspace/search", params);
+        },
+
         /** List workspace members. */
         listMembers: () => {
             return this.request<T.ListResponse<T.WorkspaceMember>>("GET", "/workspace/members");

@@ -12,7 +12,7 @@ function createClient() {
     });
 
     return {
-        client: new Client({ apiKey: "secret", baseUrl: "https://api.example.test/api", fetch: fetchMock as unknown as typeof fetch }),
+        client: new Client({ credentials: async () => "secret", baseUrl: "https://api.example.test/api", fetch: fetchMock as unknown as typeof fetch }),
         calls
     };
 }
@@ -28,7 +28,7 @@ type Case = [request: string, call: (client: Client) => Promise<unknown>, body?:
 const cases: Case[] = [
     ["GET /ping", c => c.ping()],
 
-    ["QUERY /projects", c => c.projects.search({ keyword: "launch" }), { keyword: "launch" }],
+    ["GET /workspace/projects", c => c.projects.list()],
     ["GET /projects/p1", c => c.projects.get("p1")],
     ["POST /projects", c => c.projects.create({ name: "Launch", accessRange: "ONLY_PROJECT_MEMBER", members: [] }), { name: "Launch", accessRange: "ONLY_PROJECT_MEMBER", members: [] }],
     ["PATCH /projects/p1", c => c.projects.update("p1", { description: null }), { description: null }],
@@ -61,6 +61,7 @@ const cases: Case[] = [
     ["GET /folders/d1", c => c.folders.get("d1")],
     ["POST /projects/p1/folders", c => c.folders.create("p1", { name: "Renders", allowRestricted: true }), { name: "Renders", allowRestricted: true }],
     ["PATCH /folders/d1", c => c.folders.update("d1", { name: "Finals" }), { name: "Finals" }],
+    ["PATCH /projects/p1/folders.order", c => c.folders.updateOrder("p1", { parent: null, folders: [{ id: "d1" }] }), { parent: null, folders: [{ id: "d1" }] }],
     ["DELETE /folders/d1", c => c.folders.delete("d1")],
 
     ["GET /projects/p1/files", c => c.files.list("p1")],
@@ -69,12 +70,20 @@ const cases: Case[] = [
     ["POST /files/f1/upload.complete", c => c.files.completeUpload("f1", parts), parts],
     ["POST /projects/p1/files/upload.youtube", c => c.files.uploadYoutube("p1", { url: "https://youtu.be/dQw4w9WgXcQ", allowRestricted: true }), { url: "https://youtu.be/dQw4w9WgXcQ", allowRestricted: true }],
     ["PATCH /files/f1", c => c.files.update("f1", { name: "b.mp4" }), { name: "b.mp4" }],
+    ["PATCH /projects/p1/files.order", c => c.files.updateOrder("p1", { folder: { id: "d1" }, files: [{ id: "f1" }] }), { folder: { id: "d1" }, files: [{ id: "f1" }] }],
     ["PATCH /files/f1/tag", c => c.files.updateTag("f1", { tag: "APPROVED" }), { tag: "APPROVED" }],
     ["POST /files/f1/download.url", c => c.files.getDownloadUrl("f1")],
     ["DELETE /files/f1", c => c.files.delete("f1")],
     ["POST /projects/p1/files/upload.generate", c => c.files.generate("p1", { ...generation, attachments: [], folder: null, allowRestricted: true }), { ...generation, folder: null, allowRestricted: true }],
     ["POST /projects/p1/files/upload.generate/estimate", c => c.files.estimateGeneration("p1", { ...generation, attachments: [] }), generation],
-    ["GET /files/f1/ai-job", c => c.files.getAiJob("f1")],
+
+    ["GET /projects/p1/drafts", c => c.drafts.list("p1")],
+    ["GET /drafts/r1", c => c.drafts.get("r1")],
+    ["POST /projects/p1/drafts", c => c.drafts.create("p1", { name: "Teaser", type: "VIDEO" }), { name: "Teaser", type: "VIDEO" }],
+    ["POST /drafts/r1/duplicate", c => c.drafts.duplicate("r1", { name: "Teaser 2" }), { name: "Teaser 2" }],
+    ["QUERY /drafts/r1/nodes", c => c.drafts.listNodes("r1"), {}],
+    ["QUERY /drafts/r1/node-rules", c => c.drafts.listNodeRules("r1", { types: ["TRACK"] }), { types: ["TRACK"] }],
+    ["PATCH /drafts/r1/nodes", c => c.drafts.updateNodes("r1", { deleted: [{ id: "n1" }] }), { deleted: [{ id: "n1" }] }],
 
     ["GET /ai/models", c => c.aiModels.list()],
     ["POST /projects/p1/generation-attachments/upload.multipart", c => c.generationAttachments.startUpload("p1", upload), upload],
@@ -82,10 +91,12 @@ const cases: Case[] = [
 
     ["QUERY /files/f1/comments", c => c.comments.listForFile("f1", { sort, next: "cursor" }), { sort, next: "cursor" }],
     ["QUERY /projects/p1/comments", c => c.comments.listForProject("p1", { sort }), { sort }],
+    ["QUERY /drafts/r1/comments", c => c.comments.listForDraft("r1", { sort }), { sort }],
     ["QUERY /comments/c1/replies", c => c.comments.replies("c1"), {}],
     ["GET /comments/c1", c => c.comments.get("c1")],
     ["POST /files/f1/comments", c => c.comments.createForFile("f1", { content: "Nice", anchor: 12000 }), { content: "Nice", anchor: 12000 }],
     ["POST /projects/p1/comments", c => c.comments.createForProject("p1", { content: "Reply", parent: { id: "c1" } }), { content: "Reply", parent: { id: "c1" } }],
+    ["POST /drafts/r1/comments", c => c.comments.createForDraft("r1", { content: "Trim", node: { id: "n1" } }), { content: "Trim", node: { id: "n1" } }],
     ["PATCH /comments/c1", c => c.comments.update("c1", { content: "Updated" }), { content: "Updated" }],
     ["DELETE /comments/c1", c => c.comments.delete("c1")],
 
@@ -109,6 +120,7 @@ const cases: Case[] = [
     ["POST /skill-versions/v1/download.url", c => c.skillVersions.getDownloadUrl("v1")],
     ["DELETE /skill-versions/v1", c => c.skillVersions.delete("v1")],
 
+    ["QUERY /workspace/search", c => c.workspace.search({ type: "FILE", keyword: "cut", project: { id: "p1" } }), { type: "FILE", keyword: "cut", project: { id: "p1" } }],
     ["GET /workspace/members", c => c.workspace.listMembers()],
     ["GET /workspace/members/credits", c => c.workspace.listMemberCredits()],
     ["QUERY /workspace/plan-credits", c => c.workspace.listPlanCredits(), {}],

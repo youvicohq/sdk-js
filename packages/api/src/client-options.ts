@@ -4,7 +4,16 @@ export const DEFAULT_BASE_URL = "https://api.youvico.com/api";
 
 export type FetchLike = typeof fetch;
 
-type CommonClientOptions = {
+/**
+ * Options used to configure a Youvico API client.
+ */
+export type ClientOptions = {
+    /**
+     * Supplies a bearer token per request, as an async function or an object
+     * with `getToken()`. Use `credentials.apiKey()` or `credentials.workloadIdentity()`.
+     */
+    credentials: Credentials;
+
     /**
      * Base URL for the Youvico API.
      */
@@ -25,32 +34,6 @@ type CommonClientOptions = {
      */
     headers?: Record<string, string>;
 };
-
-/**
- * Options used to configure a Youvico API client.
- *
- * Provide either `apiKey` or `credentials`.
- */
-export type ClientOptions = CommonClientOptions & (
-    | {
-        /**
-         * API key used to authenticate requests.
-         *
-         * Shorthand for `credentials: credentials.apiKey({ key })`.
-         */
-        apiKey: string;
-        credentials?: undefined;
-    } |
-    {
-        apiKey?: undefined;
-
-        /**
-         * Supplies a bearer token per request, as an async function or an object
-         * with `getToken()`. Use `credentials.apiKey()` or `credentials.workloadIdentity()`.
-         */
-        credentials: Credentials;
-    }
-);
 
 export type ResolvedCredentials = {
     getToken(context: CredentialsContext): Promise<string>;
@@ -73,7 +56,7 @@ export function resolveClientOptions(options: ClientOptions): ResolvedClientOpti
     }
 
     const resolved: ResolvedClientOptions = {
-        credentials: resolveCredentials(options),
+        credentials: resolveCredentials(options.credentials),
         baseUrl: options.baseUrl ?? DEFAULT_BASE_URL,
         fetch: fetchImpl,
         headers: options.headers ?? {}
@@ -86,30 +69,14 @@ export function resolveClientOptions(options: ClientOptions): ResolvedClientOpti
     return resolved;
 }
 
-function resolveCredentials(options: ClientOptions): ResolvedCredentials {
-    if (options.apiKey !== undefined && options.credentials !== undefined) {
-        throw new TypeError("Provide either apiKey or credentials, not both.");
+function resolveCredentials(credentials: Credentials): ResolvedCredentials {
+    if (typeof credentials === "function") {
+        return { getToken: context => credentials(context) };
     }
 
-    if (options.credentials !== undefined) {
-        const credentials = options.credentials;
-
-        if (typeof credentials === "function") {
-            return { getToken: context => credentials(context) };
-        }
-
-        if (typeof credentials?.getToken !== "function") {
-            throw new TypeError("credentials must be a function or an object with getToken().");
-        }
-
-        return credentials;
+    if (typeof credentials?.getToken !== "function") {
+        throw new TypeError("credentials must be a function or an object with getToken().");
     }
 
-    if (!options.apiKey) {
-        throw new TypeError("Provide apiKey or credentials.");
-    }
-
-    const apiKey = options.apiKey;
-
-    return { getToken: async () => apiKey };
+    return credentials;
 }

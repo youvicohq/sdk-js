@@ -41,7 +41,7 @@ export type CredentialsProvider = {
 };
 
 /**
- * Bearer token source used in place of an API key.
+ * Bearer token source for the `credentials` client option.
  */
 export type Credentials = TokenProvider | CredentialsProvider;
 

@@ -71,14 +71,11 @@ export type Project = ProjectBase & {
     archivedAt: string | null;
 };
 
+/** A project you joined. */
+export type JoinedProject = ProjectBase & { createdAt: string };
 export type ProjectSummary = ProjectBase & { archivedAt: string | null; updatedAt: string };
 export type ArchivedProject = ProjectBase & { createdAt: string; archivedAt: string };
 export type DeletedProject = ProjectBase & { createdAt: string; destroyedAt: string };
-
-export type SearchProjectsParams = PageParams & {
-    /** Search keyword, 1-255 characters. */
-    keyword: string;
-};
 
 export type CreateProjectParams = {
     name: string;
@@ -202,9 +199,40 @@ export type CreateFolderParams = {
 /** Only the fields you send change. */
 export type UpdateFolderParams = { name?: string; allowRestricted?: boolean };
 
+export type UpdateFolderOrderParams = {
+    /** Folder to put the folders in. `null` for the project root. */
+    parent: Reference | null;
+
+    /** Every folder of the parent in display order, including the ones already there. */
+    folders: Reference[];
+};
+
 export type FileMode = "LOCAL" | "YOUTUBE";
 export type FileStatus = "UPLOADING" | "COPYING" | "UPLOADED" | "FAILED";
 export type FileTag = "NEED_REVIEW" | "NEED_EDIT" | "ON_HOLD" | "APPROVED" | "REJECTED" | "CLOSED";
+
+/** The original's media details, in the units a draft node's `file` uses. */
+export type FileMedia = {
+    /** In seconds. 0 for an image. */
+    duration: number;
+
+    /** In px. 0 for audio. */
+    width: number;
+
+    /** In px. 0 for audio. */
+    height: number;
+    frameRate: number | null;
+    hasAudio: boolean;
+};
+
+/** The AI job that generates a file. */
+export type FileGeneration = {
+    id: string;
+    status: "PROCESSING" | "COMPLETED" | "FAILED" | "CANCELED" | null;
+
+    /** Why it failed. */
+    error: { code: string; message: string } | null;
+};
 
 export type ProjectFileSummary = {
     id: string;
@@ -220,6 +248,12 @@ export type ProjectFileSummary = {
     /** Size in bytes. */
     size: number;
 
+    /** `null` until the file is analyzed, and for files without a duration or dimensions. */
+    media: FileMedia | null;
+
+    /** `null` for a file that AI did not generate. */
+    generation: FileGeneration | null;
+
     /** Whether it is shared with restricted reviewers. */
     allowRestricted: boolean;
     folder: Reference | null;
@@ -230,6 +264,14 @@ export type ProjectFile = ProjectFileSummary & { project: Reference };
 
 /** Only the fields you send change. */
 export type UpdateFileParams = { name?: string; description?: string | null; allowRestricted?: boolean };
+
+export type UpdateFileOrderParams = {
+    /** Folder to put the files in. `null` for the project root. */
+    folder: Reference | null;
+
+    /** Every file of the folder in display order, including the ones already there. */
+    files: Reference[];
+};
 
 /** What to upload: a file path in Node.js, or the data itself. */
 export type UploadSource =
@@ -323,18 +365,101 @@ export type GenerateFileParams = EstimateGenerationParams & {
     allowRestricted: boolean;
 };
 
-export type AiJob = {
+// Drafts
+
+export type DraftType = "VIDEO" | "IMAGE";
+
+export type DraftSummary = {
     id: string;
-    status: "PROCESSING" | "COMPLETED" | "FAILED" | "CANCELED";
-    output: { type: GenerationOutputType; model: string };
-    error: { code: string; message: string } | null;
-    configs: Record<string, unknown> | null;
-    enhanced: boolean;
-    unusedAttachments: { id: string; reason: string }[];
+    name: string;
+    type: DraftType;
+    author: PersonReference;
     createdAt: string;
     updatedAt: string;
-    endedAt: string | null;
-    canceledAt: string | null;
+};
+
+export type Draft = DraftSummary & {
+    project: Reference;
+
+    /** Opens the draft in the YouViCo editor. */
+    editorUrl: string;
+};
+
+export type DraftNodeType =
+    | "SEQUENCE" | "TRACK" | "VIDEO" | "IMAGE" | "AUDIO" | "TEXT" | "SUBTITLE" | "SHAPE" |
+    "LINE" | "COMPOSITION" | "MASK" | "PAGE" | "GROUP" | "GUIDE" | "MARKER" | "AI_EDIT";
+
+export type DraftNode = {
+    id: string;
+
+    /** `null` at the top level. */
+    parent: Reference | null;
+    type: DraftNodeType;
+
+    /** Follows the `schema` of the type in `drafts.listNodeRules`. */
+    data: Record<string, unknown>;
+};
+
+export type ListDraftNodesParams = PageParams & {
+    /** Only nodes under this node, at any depth. */
+    ancestor?: Reference;
+
+    /** Only nodes of these types. */
+    types?: DraftNodeType[];
+};
+
+export type DraftNodeRule = {
+    type: DraftNodeType;
+
+    /** Types it can be under. `null` means the top level. */
+    parentTypes: (DraftNodeType | null)[];
+
+    /** JSON Schema of the node's `data`. */
+    schema: Record<string, unknown>;
+};
+
+export type NewDraftNode = {
+    /** 16 letters and digits. Send it only when another node in the request refers to this one. */
+    id?: string;
+    type: DraftNodeType;
+
+    /** `null` for the top level. A parent created in the same request must come first. */
+    parent: Reference | null;
+
+    /** Sibling to put it right after. `null` for the first place, left out for the last. */
+    after?: Reference | null;
+    data: Record<string, unknown>;
+};
+
+export type DraftNodeUpdate = {
+    id: string;
+
+    /** Node to move it under. `null` for the top level, left out to keep the parent. */
+    parent?: Reference | null;
+
+    /** Sibling to move it right after. `null` for the first place. */
+    after?: Reference | null;
+
+    /** Only the keys to change. `null` removes a key. */
+    data?: Record<string, unknown>;
+};
+
+/** Applied in the order `created`, `updated`, `deleted`. Up to 1,000 nodes in each. */
+export type UpdateDraftNodesParams = {
+    created?: NewDraftNode[];
+    updated?: DraftNodeUpdate[];
+
+    /** Every node under them is deleted too. */
+    deleted?: Reference[];
+};
+
+/** `isApplied` is `false` for a node that was skipped, such as one whose parent does not exist. */
+export type DraftNodeResult = { id: string; isApplied: boolean };
+
+export type UpdateDraftNodesResult = {
+    created: DraftNodeResult[];
+    updated: DraftNodeResult[];
+    deleted: DraftNodeResult[];
 };
 
 // Comments
@@ -369,6 +494,10 @@ export type Comment = CommentBase & {
     parent: Reference | null;
     project: Reference;
     file: Reference | null;
+    draft: Reference | null;
+
+    /** Draft node it is on. The node may have been deleted since. */
+    node: Reference | null;
 };
 
 export type CommentSummary = CommentBase & {
@@ -378,6 +507,9 @@ export type CommentSummary = CommentBase & {
     reactions: Reaction[];
     parent: Reference | null;
 };
+
+/** `node` is `null` for a comment on the whole draft. The node may have been deleted since. */
+export type DraftCommentSummary = CommentSummary & { node: Reference | null };
 
 export type CommentReply = CommentBase & { content: string; reactions: Reaction[] };
 
@@ -410,6 +542,17 @@ export type CreateFileCommentParams = CreateProjectCommentParams & {
     duration?: number;
 };
 
+export type CreateDraftCommentParams = CreateProjectCommentParams & {
+    /** Node to comment on. Leave it out to comment on the whole draft or to reply. */
+    node?: Reference;
+
+    /** Video drafts only. Milliseconds from the start of the node, or of the video without `node`. */
+    anchor?: number;
+
+    /** Duration in the same unit as `anchor`. */
+    duration?: number;
+};
+
 export type UpdateCommentParams = { content?: string };
 
 // Skills
@@ -425,6 +568,67 @@ export type Skill = SkillSummary & {
 export type UploadSkillParams = UploadSource;
 
 // Workspace
+
+export type SearchType = "PROJECT" | "FILE" | "COMMENT" | "ATTACHMENT";
+
+export type SearchParams<Type extends SearchType = SearchType> = PageParams & {
+    /** What to search. `ATTACHMENT` searches comment attachments by name. */
+    type: Type;
+
+    /** Search keyword, 1-255 characters. */
+    keyword: string;
+} & (Type extends "PROJECT" ? { project?: undefined; users?: undefined } : {
+    /** Search only this project. */
+    project?: Reference;
+
+    /** Only results these users uploaded or wrote. */
+    users?: Reference[];
+});
+
+export type FileSearchResult = {
+    id: string;
+    name: string;
+    mimeType: string | null;
+    tag: FileTag;
+
+    /** Size in bytes. */
+    size: number;
+    updatedAt: string;
+    project: Reference;
+    folder: Reference | null;
+};
+
+export type CommentSearchResult = {
+    id: string;
+    content: string;
+
+    /** Video timestamp in milliseconds, or 1-based document page number. */
+    anchor: number | null;
+    createdAt: string;
+    parent: Reference | null;
+    project: Reference;
+    file: Reference | null;
+    draft: Reference | null;
+    node: Reference | null;
+    author: PersonReference | null;
+};
+
+export type AttachmentSearchResult = CommentAttachment & {
+    createdAt: string;
+    comment: { id: string; parent: Reference | null };
+    project: Reference;
+    file: Reference | null;
+    draft: Reference | null;
+    author: PersonReference | null;
+};
+
+/** Result of `workspace.search` for each `type`. */
+export type SearchResults = {
+    PROJECT: ProjectSummary;
+    FILE: FileSearchResult;
+    COMMENT: CommentSearchResult;
+    ATTACHMENT: AttachmentSearchResult;
+};
 
 export type WorkspaceMember = {
     id: string;
