@@ -82,6 +82,7 @@ const cases: Case[] = [
     ["POST /projects/p1/drafts", c => c.drafts.create("p1", { name: "Teaser", type: "VIDEO" }), { name: "Teaser", type: "VIDEO" }],
     ["POST /drafts/r1/duplicate", c => c.drafts.duplicate("r1", { name: "Teaser 2" }), { name: "Teaser 2" }],
     ["QUERY /drafts/r1/nodes", c => c.drafts.listNodes("r1"), {}],
+    ["QUERY /drafts/r1/nodes", c => c.drafts.listNodes("r1", { types: ["TRACK"], limit: 1000 }), { types: ["TRACK"], limit: 1000 }],
     ["QUERY /drafts/r1/node-rules", c => c.drafts.listNodeRules("r1", { types: ["TRACK"] }), { types: ["TRACK"] }],
     ["PATCH /drafts/r1/nodes", c => c.drafts.updateNodes("r1", { deleted: [{ id: "n1" }] }), { deleted: [{ id: "n1" }] }],
 

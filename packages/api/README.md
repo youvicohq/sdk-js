@@ -82,6 +82,8 @@ const { data: result } = await youvico.drafts.updateNodes(draft.id, {
 });
 ```
 
+`listNodes` returns 50 nodes per page, or up to 1,000 with `limit`. A page can hold fewer than `limit` when its nodes are large, so read on until `page.next` is `null`.
+
 `updateNodes` skips a node it cannot place and returns it with `isApplied: false`; the other nodes are still applied. An edit cannot be undone, so call `drafts.duplicate` before a large one.
 
 ## Workload Identity Federation

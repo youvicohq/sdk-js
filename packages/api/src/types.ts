@@ -406,6 +406,9 @@ export type ListDraftNodesParams = PageParams & {
 
     /** Only nodes of these types. */
     types?: DraftNodeType[];
+
+    /** Maximum nodes per page, 1-1,000. 50 when left out. A page has fewer when its nodes are large. */
+    limit?: number;
 };
 
 export type DraftNodeRule = {
